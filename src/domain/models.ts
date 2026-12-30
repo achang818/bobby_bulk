@@ -96,6 +96,8 @@ export interface TodaysContext {
   unavailableEquipment: EquipmentTag[]
   availableMinutes?: number
   recommendedVolume?: 'auto' | 'two-sets' | 'standard'
+  workoutMode?: 'follow' | 'guided' | 'freestyle'
+  splitDayId?: string
 }
 
 export interface LoggedSet {

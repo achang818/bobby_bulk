@@ -421,3 +421,14 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 .frequent button:hover i { background: var(--ink); }
 @media (min-width: 1050px) { .history-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 1049px) { .history-detail, .history-list { scroll-margin-top: 90px; } }
+
+.split-controls { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: white; }
+.split-modes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; border-radius: 12px; padding: 4px; background: var(--soft); }
+.split-modes button { border: none; padding: 4px; background: transparent; font-size: 13px; font-weight: 700; color: var(--muted); }
+.split-modes button[aria-pressed=true] { background: var(--accent); color: white; }
+.split-choice, .rotation-item, .rotation-item label { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; }
+.split-choice { padding-top: 12px; }
+.split-choice select { border: 1px solid var(--line); background: white; color: var(--ink); font-weight: 700; max-width: 190px; margin-left: 6px; padding: 8px; }
+.split-controls summary { margin-top: 10px; color: var(--accent); font-size: 13px; font-weight: 700; padding: 6px 0; }
+.rotation-item { min-height: 44px; justify-content: space-between; border-top: 1px solid var(--line); }
+@media (max-width: 480px) { .split-controls { padding: 10px; } .split-modes button { font-size: 11px; } }

@@ -58,6 +58,7 @@ interface Entry {
   sets: { weight_kg?: number, reps?: number, type: string, duration_seconds?: number, rpe?: number }[]
 }
 interface Session {
+  routine_id?: string
   id: string
   title: string
   description?: string
@@ -101,7 +102,7 @@ export function parseHevy(json: string, timeZone = Intl.DateTimeFormat().resolve
         }
       })
     })
-    return { id: 'hevy-' + w.id, title: w.title, status: 'completed', unit: 'lb', sets,
+    return { id: 'hevy-' + w.id, workoutId: typeof w.routine_id === 'string' ? 'hevy-' + w.routine_id : undefined, title: w.title, status: 'completed', unit: 'lb', sets,
       date: date.format(new Date(w.start_time)), startedAt: new Date(w.start_time).toISOString(),
       completedAt: new Date(w.end_time).toISOString(), notes: typeof w.description === 'string' ? w.description : undefined }
   })
