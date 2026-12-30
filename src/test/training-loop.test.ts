@@ -8,7 +8,7 @@ import { generateRecommendations } from '../domain/recommendations'
 import type { Exercise, LoggedSet, Workout, WorkoutTemplate } from '../domain/models'
 
 // Independent muscles make changes in allocation observable without catalogue overlap.
-const muscles = ['Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Abs', 'Calves']
+const muscles = ['Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Abs', 'Calves', 'Lats', 'Side delts']
 const catalog: Exercise[] = muscles.map((muscle, index) => ({ ...exercises.find((exercise) => exercise.id === 'dumbbell-curl')!,
   id: `movement-${index}`, name: `${muscle} movement`, primaryMuscles: [muscle], secondaryMuscles: [], defaultSets: 3, repRange: { min: 8, max: 12 },
 }))
