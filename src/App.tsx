@@ -1,3 +1,6 @@
+import { HevyImport, TrainingActivity } from './components/TrainingActivity'
+import { movementName } from './domain/hevy'
+import type { importHistory } from './domain/storage'
 import { ExercisePicker } from './components/ExercisePicker'
 import { addSessionExercise, switchSessionExercise, validSessionDate } from './domain/session-editing'
 import { findExerciseCandidates } from './domain/exercise-intelligence'
@@ -312,9 +315,13 @@ function App() {
       <main id="top" tabIndex={-1}>
         {startNotice && <p className="session-size-note" role="alert">{startNotice}</p>}
         {activeSession && !showLogger && <div className="resume-banner"><span><strong>Workout in progress</strong><small>{sessionSets.length} {sessionSets.length === 1 ? "set" : "sets"} logged · saved on this device</small></span><button className="secondary-button" onClick={() => setShowLogger(true)}>Resume workout →</button></div>}
-        {view === "today" && <TodayDashboard plan={previewPlan} reasons={recommendedPreview.reasons} sessionNote={recommendedPreview.sessionNote} workouts={workoutsInCurrentUnit} preferences={preferences} gyms={gyms} context={gymContext} inProgress={Boolean(activeSession)} loggedSets={sessionSets.length} asOf={trainingState.asOf} workload={trainingState.workload} onContextChange={updateTodaysContext} onSaveGym={updateGym} exerciseChoiceMessage={previewChanges.message} hasExerciseChoices={skippedIds.length > 0} onResetExerciseChoices={() => setExerciseChoices(undefined)} onSkipExercise={(id) => setExerciseChoices((current) => ({ base: basePreview, skippedIds: [...(current?.base === basePreview ? current.skippedIds : []), id] }))} onStart={startRecommendedWorkout} onPlans={() => setView("plans")} onHistory={() => setView("history")}>
+        {view === "today" && <TodayDashboard plan={previewPlan} reasons={recommendedPreview.reasons} sessionNote={recommendedPreview.sessionNote} volumeNote={recommendedPreview.volumeNote} workouts={workoutsInCurrentUnit} preferences={preferences} gyms={gyms} context={gymContext} inProgress={Boolean(activeSession)} loggedSets={sessionSets.length} asOf={trainingState.asOf} workload={trainingState.workload} onContextChange={updateTodaysContext} onSaveGym={updateGym} exerciseChoiceMessage={previewChanges.message} hasExerciseChoices={skippedIds.length > 0} onResetExerciseChoices={() => setExerciseChoices(undefined)} onSkipExercise={(id) => setExerciseChoices((current) => ({ base: basePreview, skippedIds: [...(current?.base === basePreview ? current.skippedIds : []), id] }))} onStart={startRecommendedWorkout} onPlans={() => setView("plans")} onHistory={() => setView("history")}>
             {activePlan.planningAuthority !== "recommended" && activePlanExerciseIds.length > 0 && <details className="saved-plan-suggestions mini-panel"><summary>Suggestions for {activePlan.name}</summary><p className="brief-note">Equipment and time adjustments apply to today's session. Other accepted changes update your saved plan. Start it from the Plans tab.</p>{planRecommendations.filter((item) => item.type !== "KEEP").map((item) => <RecommendationRow key={item.id} recommendation={item} unit={preferences.weightUnit} decision={decisionForRecommendation(item, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision} onDecision={handleRecommendationDecision} />)}{planRecommendations.every((item) => item.type === "KEEP") && <p className="brief-note">No changes suggested. Keep following your plan.</p>}</details>}
-        </TodayDashboard>}        {view === "history" && (<HistoryView key={completedWorkoutId ?? "history"} initialWorkoutId={completedWorkoutId} trainingState={trainingState} workouts={workouts} unit={preferences.weightUnit} onUpdate={(workout) => setWorkouts(updateWorkout(workout, workouts))} onDelete={(workoutId) => setWorkouts(deleteWorkout(workoutId, workouts))}/>)}        {view === "exercises" && <ExercisesView trainingState={trainingState} />}        {view === "plans" && (<PlansView preferences={preferences} trainingState={trainingState} plans={plans} onSave={(plan) => setPlans(savePlan(plan))} onStart={startPlan} onDelete={(planId) => setPlans(deletePlan(planId))}/>)}        {view === "goals" && (<GoalsView preferences={preferences} onSave={(next) => {
+        </TodayDashboard>}        {view === "history" && (<HistoryView onImport={localFileReady ? (data) => {
+            setWorkouts(data.workouts);
+            setPlans(data.plans);
+            if (!activeSession && !plans.length && data.plans.length) setActivePlan(data.plans[0]);
+        } : undefined} key={completedWorkoutId ?? "history"} initialWorkoutId={completedWorkoutId} trainingState={trainingState} workouts={workouts} unit={preferences.weightUnit} onUpdate={(workout) => setWorkouts(updateWorkout(workout, workouts))} onDelete={(workoutId) => setWorkouts(deleteWorkout(workoutId, workouts))}/>)}        {view === "exercises" && <ExercisesView trainingState={trainingState} />}        {view === "plans" && (<PlansView preferences={preferences} trainingState={trainingState} plans={plans} onSave={(plan) => setPlans(savePlan(plan))} onStart={startPlan} onDelete={(planId) => setPlans(deletePlan(planId))}/>)}        {view === "goals" && (<GoalsView preferences={preferences} onSave={(next) => {
                 setPreferences(savePreferences(next));
                 setView("today");
             }}/>)}      </main>      {showLogger && (<div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowLogger(false)}>          <section className="modal" role="dialog" aria-modal="true" ref={loggerRef} tabIndex={-1} aria-labelledby="logger-title">            <div className="modal-heading">              <div>                <p className="eyebrow">{activeSession?.title ?? activePlan.name}</p>                <h2 id="logger-title">Log workout</h2>              </div>              <button className="close-button" onClick={() => setShowLogger(false)} aria-label="Close logger">                ×              </button>            </div>            {activeSession?.gym && <p className="brief-note">Training at {activeSession.gym.name}. Gym changes apply to your next workout.</p>}
@@ -448,13 +455,14 @@ function GoalsView({ preferences, onSave, }: {
             </section>
         </>);
 }
-function HistoryView({ trainingState, workouts, unit, onUpdate, onDelete, initialWorkoutId, }: {
+function HistoryView({ onImport, trainingState, workouts, unit, onUpdate, onDelete, initialWorkoutId, }: {
         trainingState: TrainingState;
     workouts: Workout[];
         unit: WeightUnit;
         onUpdate?: (workout: Workout) => void;
         onDelete: (workoutId: string) => void;
         initialWorkoutId?: string;
+        onImport?: (data: ReturnType<typeof importHistory>) => void;
 }) {
         const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(initialWorkoutId ?? null);
         const [editingSets, setEditingSets] = useState<LoggedSet[]>(() => workouts.find((workout) => workout.id === initialWorkoutId)?.sets.map((set) => ({ ...set })) ?? []);
@@ -463,13 +471,26 @@ function HistoryView({ trainingState, workouts, unit, onUpdate, onDelete, initia
         const [newWeight, setNewWeight] = useState("");
         const [newReps, setNewReps] = useState("");
         const [visibleWorkoutCount, setVisibleWorkoutCount] = useState(20);
-        const allWorkouts = [...workouts].sort((a, b) => b.date.localeCompare(a.date) || (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+        const [search, setSearch] = useState("");
+        const query = search.toLowerCase().trim();
+        const allWorkouts = workouts.filter(w => !query || [w.date, w.title, w.notes, ...w.sets.map(s => movementName(s.exerciseId))].join(" ").toLowerCase().includes(query)).sort((a, b) => b.date.localeCompare(a.date) || (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+        const popular = useMemo(() => {
+            const sessions = new Map<string, number>();
+            for (const workout of workouts) {
+                for (const id of new Set(workout.sets.map(set => set.exerciseId))) {
+                    sessions.set(id, (sessions.get(id) ?? 0) + 1);
+                }
+            }
+            return [...sessions.entries()].sort((a,b) => b[1] - a[1]).slice(0, 6);
+        }, [workouts]);
+        const detail = useRef<HTMLElement>(null);
         const sortedWorkouts = allWorkouts.slice(0, visibleWorkoutCount);
         const selectedWorkout = allWorkouts.find((workout) => workout.id === selectedWorkoutId);
         const sessionAnalysis = selectedWorkout ? trainingState.outcomes.find((outcome) => outcome.sessionId === selectedWorkout.id) : undefined;
         const plannedComparison = selectedWorkout ? comparePlannedVsActual(selectedWorkout) : [];
         function selectWorkout(workout: Workout) {
                 setSelectedWorkoutId(workout.id);
+                requestAnimationFrame(() => detail.current?.scrollIntoView({ block: "start" }));
                 setEditingDate(workout.date);
                 setEditingSets(workout.sets.map((set) => ({ ...set })));
         }
@@ -499,26 +520,36 @@ function HistoryView({ trainingState, workouts, unit, onUpdate, onDelete, initia
             setNewReps("");
         }
         function displayedWeight(set: LoggedSet, workout: Workout) {
-            return displayWeight(effectiveLoad(set, loadPreferences().bodyweightLb), workout.unit, unit);
+            return displayWeight(set.weight, workout.unit, unit);
         }
         return (<>
             <section className="page-intro compact"><div><p className="eyebrow">Your training archive</p><h1>History</h1><p className="lede">Look back at your sessions, track your progress, and fine-tune your log.</p></div><span className="archive-count">{workouts.length} sessions</span></section>
+            <section className="archive-overview">
+                <TrainingActivity workouts={workouts} asOf={trainingState.asOf} days={28}/>
+                <div className="archive-tools">
+                    <input type="search" placeholder="Exercise, session or date" aria-label="Search history" value={search} onChange={e => { setSearch(e.target.value); setVisibleWorkoutCount(20); }}/>
+                    <span>{allWorkouts.length} matching sessions</span>
+                    {onImport && <HevyImport onImport={onImport}/>}
+                </div>
+            </section>
             {sessionAnalysis && <WorkoutSummary analysis={sessionAnalysis} justCompleted={selectedWorkoutId === initialWorkoutId} />}
             <div className="history-layout">
                 <section className="history-list"><div className="section-heading"><h2>Recent workouts</h2><span className="muted">Newest first</span></div>
                       {sortedWorkouts.map((workout) => <article className={selectedWorkoutId === workout.id ? "workout-row selected" : "workout-row"} key={workout.id} tabIndex={0} onClick={() => selectWorkout(workout)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") selectWorkout(workout); }}>
-                        <div className="date-block"><strong>{new Date(`${workout.date}T12:00:00`).toLocaleDateString("en-US", { day: "2-digit" })}</strong><span>{new Date(`${workout.date}T12:00:00`).toLocaleDateString("en-US", { month: "short" })}</span></div>
-                        <div className="workout-info"><strong>{workout.title}</strong><span>{new Set(workout.sets.map((set) => set.exerciseId)).size} exercises · {workout.sets.length} sets · {workout.unit ?? unit}</span></div>
+                        <div className="date-block"><strong>{new Date(`${workout.date}T12:00:00`).toLocaleDateString("en-US", { day: "2-digit" })}</strong><span>{new Date(`${workout.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "2-digit" })}</span></div>
+                        <div className="workout-info"><strong>{workout.title}</strong>
+                            <span className="movement-preview">{[...new Set(workout.sets.map(set => movementName(set.exerciseId)))].join(" · ")}</span><span>{new Set(workout.sets.map((set) => set.exerciseId)).size} exercises · {workout.sets.length} sets · {workout.unit ?? unit}</span></div>
                         <button className="delete-button" onClick={(event) => { event.stopPropagation(); if (window.confirm(`Delete ${workout.title} from history?`)) onDelete(workout.id); }} aria-label={`Delete ${workout.title} on ${workout.date}`}>×</button>
                     </article>)}
                     {allWorkouts.length > sortedWorkouts.length && <button className="history-show-more" onClick={() => setVisibleWorkoutCount((current) => current + 20)}>Show 20 more workouts</button>}
                 </section>
-                <aside className="progression-detail history-detail">
+                <aside ref={detail} className="progression-detail history-detail">
                     {selectedWorkout ? <>
                         <div className="section-heading"><div><p className="eyebrow">{formatDate(selectedWorkout.date)}</p><h2>{selectedWorkout.title}</h2></div><span className="muted">{editingSets.length} sets</span></div>
-                        <label className="session-date">Session date<input aria-label="Session date" type="date" max={trainingState.asOf} value={editingDate} onChange={(event) => setEditingDate(event.target.value)} /></label>
-                        {plannedComparison.length > 0 && <div className="history-plan-comparison">{plannedComparison.map((item) => <span key={item.exerciseId}>{exercises.find((exercise) => exercise.id === item.exerciseId)?.name}: {item.completedWorkingSets}{item.plannedSets === undefined ? " working sets · additional movement" : `/${item.plannedSets} working sets`}{item.demonstratedWorkingLoad === undefined ? "" : ` · demonstrated load ${displayWeight(item.demonstratedWorkingLoad, selectedWorkout.unit, unit)} ${unit}`}</span>)}</div>}
-                        <div className="history-set-list">{editingSets.map((set, index) => <div className="history-set-row" key={set.id}><span>{exercises.find((exercise) => exercise.id === set.exerciseId)?.name ?? set.exerciseId}<small>Set {index + 1} · {set.setType}</small></span><input aria-label="Weight" type="number" readOnly={Boolean(set.loadType && set.loadType !== "external")} value={displayedWeight(set, selectedWorkout)} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, weight: convertWeight(Number(event.target.value), unit, selectedWorkout.unit ?? unit) } : item))} /><input aria-label="Reps" type="number" value={set.reps} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, reps: Number(event.target.value) } : item))} /><span>{unit}</span></div>)}</div>
+                        <button className="text-button" onClick={() => { setSelectedWorkoutId(null); document.querySelector(".history-list")?.scrollIntoView(); }}>← Back to sessions</button>
+                        {selectedWorkout.notes && <p>{selectedWorkout.notes}</p>}<label className="session-date">Session date<input aria-label="Session date" type="date" max={trainingState.asOf} value={editingDate} onChange={(event) => setEditingDate(event.target.value)} /></label>
+                        {plannedComparison.length > 0 && <div className="history-plan-comparison">{plannedComparison.map((item) => <span key={item.exerciseId}>{movementName(item.exerciseId)}: {item.completedWorkingSets}{item.plannedSets === undefined ? " working sets · additional movement" : `/${item.plannedSets} working sets`}{item.demonstratedWorkingLoad === undefined ? "" : ` · demonstrated load ${displayWeight(item.demonstratedWorkingLoad, selectedWorkout.unit, unit)} ${unit}`}</span>)}</div>}
+                        <div className="history-set-list">{editingSets.map((set, index) => <div className="history-set-row" key={set.id}><span>{movementName(set.exerciseId)}<small>Set {index + 1} · {set.setType}{set.loadType && set.loadType !== "external" ? " · " + set.loadType : ""}</small>{set.notes && <small>{set.notes}</small>}</span>{!set.reps && set.setDurationSeconds ? <strong>{set.setDurationSeconds}s</strong> : <><input aria-label="Weight" type="number" readOnly={Boolean(set.loadType && set.loadType !== "external")} value={displayedWeight(set, selectedWorkout)} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, weight: convertWeight(Number(event.target.value), unit, selectedWorkout.unit ?? unit) } : item))} /><input aria-label="Reps" type="number" value={set.reps} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, reps: Number(event.target.value) } : item))} /><span>{unit}</span></>}</div>)}</div>
                         <div className="history-add-set">
                             <select aria-label="Exercise for new set" value={newExerciseId} onChange={(event) => setNewExerciseId(event.target.value)}>
                                 {exercises.map((exercise) => <option key={exercise.id} value={exercise.id}>{exercise.name}</option>)}
@@ -528,7 +559,13 @@ function HistoryView({ trainingState, workouts, unit, onUpdate, onDelete, initia
                             <button className="secondary-button" onClick={addSet}>Add set</button>
                         </div>
                         <button className="primary-button full" disabled={!validSessionDate(editingDate, trainingState.asOf)} onClick={saveEdits}>Save changes</button>
-                    </> : <p className="empty-state">Select a workout to see every set and edit the logged weight or reps.</p>}
+                    </> : popular.length ? <div className="frequent">
+                        <h2>Most trained</h2><p className="brief-note">Filter your history by exercise</p>
+                        {popular.map(([id, count]) => <button key={id} onClick={() => { setSearch(movementName(id)); setVisibleWorkoutCount(20); }}>
+                            <span>{movementName(id)}</span><strong>{count} sessions</strong>
+                            <i style={{ width: 100 * count / popular[0][1] + "%" }}/>
+                        </button>)}
+                    </div> : <p className="empty-state">Your most frequent exercises will appear here.</p>}
                 </aside>
             </div>
         </>);

@@ -981,6 +981,20 @@ export const exercises: Exercise[] = [
     movementPattern: 'isolation',
     primaryAction: 'spinal-flexion',
   },
+  {
+    id: 'decline-crunch',
+    name: 'Weighted Decline Crunch',
+    category: 'Isolation',
+    equipment: 'Bench',
+    primaryMuscles: ['Abs'],
+    secondaryMuscles: [],
+    goals: ['Build muscle', 'General fitness'],
+    type: 'isolation',
+    repRange: { min: 10, max: 15 },
+    defaultSets: 3,
+    movementPattern: 'isolation',
+    primaryAction: 'spinal-flexion',
+  },
 
   {
     id: 'sit-up',

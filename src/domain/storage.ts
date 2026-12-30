@@ -247,3 +247,26 @@ function readWorkouts(serialized: string | null): Workout[] | null {
     return null
   }
 }
+
+// Import by stable source IDs. Re-importing never replaces edits to a saved session.
+export function importHistory(incoming: { workouts: Workout[], plans: WorkoutTemplate[] }) {
+  const before = [STORAGE_KEY, WORKOUT_BACKUP_KEY, PLAN_KEY].map(key => [key, localStorage.getItem(key)] as const)
+  const merge = <T extends { id: string }>(existing: T[], next: T[]) => {
+    const items = new Map(existing.map(item => [item.id, item]))
+    for (const item of next) if (!items.has(item.id)) items.set(item.id, item)
+    return [...items.values()]
+  }
+  try {
+    const workouts = merge(loadWorkouts(), incoming.workouts)
+    const plans = merge(loadPlans(), incoming.plans)
+    persistWorkouts(workouts)
+    localStorage.setItem(PLAN_KEY, JSON.stringify(plans))
+    return { workouts, plans }
+  } catch (error) {
+    for (const [key, value] of before) {
+      if (value === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, value)
+    }
+    throw error
+  }
+}

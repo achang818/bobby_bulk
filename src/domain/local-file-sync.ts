@@ -27,6 +27,7 @@ export function restoreBrowserData(snapshot: LocalFileSnapshot) {
 }
 
 export async function loadLocalFileSnapshot(): Promise<LocalFileSnapshot> {
+  if (typeof location !== 'undefined' && location.protocol === 'file:') return { version: 0, data: {} }
   const response = await fetch(endpoint)
   if (!response.ok) throw new Error(`Could not load local data (${response.status})`)
   const snapshot = normalizeSnapshot(await response.json())
@@ -35,7 +36,9 @@ export async function loadLocalFileSnapshot(): Promise<LocalFileSnapshot> {
 }
 
 export async function saveLocalFileSnapshot(snapshot = snapshotBrowserData()) {
-  const response = await fetch(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot), keepalive: true })
+  if (typeof location !== 'undefined' && location.protocol === 'file:') return
+  const body = JSON.stringify(snapshot)
+  const response = await fetch(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: new Blob([body]).size < 64000 })
   if (!response.ok) throw new Error(`Could not save local data (${response.status})`)
   const revision = Number(response.headers.get('X-Bobby-Data-Revision'))
   if (Number.isSafeInteger(revision) && revision >= 0) latestKnownRevision = revision

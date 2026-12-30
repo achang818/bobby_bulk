@@ -2133,3 +2133,18 @@ The session calendar date is editable in both the active logger and History.
 Only valid dates through the current coaching date are accepted. History date
 changes use the normal save path and rederive exposure, recovery and outcomes;
 precise original event timestamps and frozen prescription provenance are retained.
+
+### Recommended workout volume
+
+Today remembers the volume setting for generated workouts. Saved templates and
+in-progress prescriptions keep their set counts.
+
+- Match recent workouts (default) uses the rounded median of the latest five
+  completed sessions within 42 calendar days with working sets for at least two
+  exercises. Until three qualify, use standard sets.
+- Up to 2 sets per exercise caps each movement independently.
+- Standard sets keeps the existing goal and priority allocation.
+
+The median is a ceiling, never a quota. Allocate one set per movement in selection
+order before assigning second and later sets. Apply time constraints and calculate
+load guidance using the final prescription. These are planning heuristics.
