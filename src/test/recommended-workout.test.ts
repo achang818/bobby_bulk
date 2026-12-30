@@ -193,7 +193,7 @@ describe('Recommended Workout generation', () => {
 
   it('can omit lower-priority isolation when supporting work and recent direct workload cover its remaining allocation', () => {
     const bicepsHistory = [session('curl-a', '2026-09-10', 'dumbbell-curl', 8, 6)]
-    const recommendation = generated({ history: bicepsHistory, preferences: preferences({ priorities: ['Lats', 'Biceps'] }), todaysContext: context({ unavailableEquipment: ['pull-up-bar'] }) })
+    const recommendation = generated({ history: bicepsHistory, preferences: preferences({ priorities: ['Lats', 'Biceps'] }), todaysContext: context({ recommendedVolume: 'standard', unavailableEquipment: ['pull-up-bar'] }) })
     const selected = recommendation.workout.exerciseIds.map((id) => exercises.find((exercise) => exercise.id === id)!)
 
     expect(selected.some((exercise) => exercise.type === 'compound' && exercise.secondaryMuscles.includes('Biceps'))).toBe(true)
@@ -236,7 +236,7 @@ describe('Recommended Workout generation', () => {
   })
 
   it('allocates more working sets to a justified highest-priority direct target', () => {
-    const recommendation = generated({ preferences: preferences({ priorities: ['Lats'] }) })
+    const recommendation = generated({ preferences: preferences({ priorities: ['Lats'] }), todaysContext: context({ recommendedVolume: 'standard' }) })
     const planned = recommendation.workout.plannedExercises?.find((exercise) => exercises.find((item) => item.id === exercise.exerciseId)?.primaryMuscles.includes('Lats'))
 
     expect(planned?.sets).toBeGreaterThan(exercises.find((exercise) => exercise.id === planned?.exerciseId)!.defaultSets)
@@ -297,7 +297,7 @@ describe('Recommended workout volume', () => {
   it('waits for three recent completed multi-exercise sessions', () => {
     const sparse = [...history.slice(1), latsSession(), multi('2026-06-01', 4), multi('2026-09-13', 4),
       { ...multi('2026-09-01', 4), status: 'in-progress' as const }]
-    expect(generated({ history: sparse }).volumeNote).toBeUndefined()
+    expect(generated({ history: sparse }).volumeNote).toContain('Up to 12 working sets until')
   })
   it('uses only the last five qualifying workouts and never prescribes zero sets', () => {
     const result = generated({ history: [...history, ...[3, 4, 5].map((day) => multi(`2026-09-0${day}`, 2))] })
@@ -305,9 +305,29 @@ describe('Recommended workout volume', () => {
     expect(result.sessionNote).toContain('usual working-set count')
     expect(result.workout.exerciseIds).toHaveLength(2)
   })
+  it('spreads twelve sets over six exercises and expands for larger sessions', () => {
+    for (const sets of [12, 16]) {
+      const history = ['2026-08-20', '2026-08-23', '2026-08-26'].map(date => multi(date, sets))
+      const result = generated({ history })
+      expect(counts(result)).toEqual(Array(sets / 2).fill(2))
+      expect(new Set(result.workout.exerciseIds).size).toBe(sets / 2)
+      const shorter = generated({ history, todaysContext: context({ availableMinutes: 32 }) })
+      expect(counts(shorter).reduce((sum, n) => sum + n * 3 + 2, 0)).toBeLessThanOrEqual(32)
+    }
+  })
+  it('preserves higher habitual movement counts within the same set budget', () => {
+    const history = ['2026-08-20', '2026-08-23', '2026-08-26'].map(date => {
+      const workout = multi(date, 12)
+      for (let i = 0; i < 7; i++) workout.sets[i].exerciseId = exercises[i].id
+      return workout
+    })
+    const result = generated({ history })
+    expect(counts(result)).toHaveLength(8)
+    expect(counts(result).reduce((sum, n) => sum + n, 0)).toBe(12)
+  })
   it('supports two sets with no history and respects shorter time limits', () => {
     const compact = generated({ todaysContext: context({ recommendedVolume: 'two-sets' }) })
-    expect(counts(compact)).toEqual([2, 2, 2, 2])
+    expect(counts(compact)).toEqual([2, 2, 2, 2, 2, 2])
     const short = generated({ todaysContext: context({ recommendedVolume: 'two-sets', availableMinutes: 6 }) })
     expect(counts(short)).toEqual([1])
     expect(createWorkoutSession(short.workout).plannedExercises).toEqual(short.workout.plannedExercises)

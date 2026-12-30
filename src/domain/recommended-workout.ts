@@ -13,7 +13,8 @@ import type { AvailableLoad, Exercise, ExerciseFeatures, MuscleFeatures, Plannin
 
 const PLANNING_HORIZON_OPPORTUNITIES = 3
 // Product construction budgets, not universal exercise or volume requirements.
-const DEFAULT_EXERCISE_BUDGET = 4
+const STARTING_SET_BUDGET = 12
+const SETS_PER_MOVEMENT = 2
 const SHORT_SESSION_THRESHOLD = 3
 
 export interface RecommendedWorkoutInput {
@@ -71,18 +72,34 @@ function resolveTrainingInput(input: RecommendedWorkoutInput): TrainingInput {
 // Outcomes are chronological and contain only completed, validated sessions.
 // Ignore single-movement logs so a quick accessory session can't set the budget.
 function sessionBudget({ trainingState, todaysContext }: TrainingInput) {
-  if (todaysContext.recommendedVolume === 'standard') return {}
-  if (todaysContext.recommendedVolume === 'two-sets') {
-    return { perExercise: 2, volumeNote: 'Up to two working sets per exercise. Your time limit can reduce this further.' }
-  }
   const cutoff = Date.parse(trainingState.asOf) - 41 * 86_400_000
-  const totals = trainingState.outcomes
-    .filter((session) => Date.parse(session.date) >= cutoff && session.exercises.filter((item) => item.workingSets.length > 0).length >= 2)
-    .slice(-5).map((session) => session.workingSets).sort((a, b) => a - b)
-  if (totals.length < 3) return {}
-  const mid = Math.floor(totals.length / 2)
-  const limit = Math.round((totals[mid] + totals[Math.floor((totals.length - 1) / 2)]) / 2)
-  return { limit, volumeNote: `Up to ${limit} working sets, based on the median of your last ${totals.length} multi-exercise workouts in the past six weeks.` }
+  const recent = trainingState.outcomes
+    .filter(session => Date.parse(session.date) >= cutoff)
+    .map(session => ({
+      sets: session.workingSets,
+      movements: new Set(session.exercises.filter(item => item.workingSets.length).map(item => item.exerciseId)).size,
+    }))
+    .filter(session => session.movements >= 2).slice(-5)
+  const learned = recent.length >= 3
+  const usualSets = learned ? median(recent.map(s => s.sets)) : STARTING_SET_BUDGET
+  const usualMovements = learned ? median(recent.map(s => s.movements)) : 0
+  // Keep familiar variety, and spread dense workouts over more movements.
+  // This is a target, never a requirement to fill low-value slots.
+  const movements = Math.min(usualSets, Math.max(usualMovements, Math.ceil(usualSets / SETS_PER_MOVEMENT)))
+  if (todaysContext.recommendedVolume === 'standard') return { movements }
+  const compact = todaysContext.recommendedVolume === 'two-sets'
+  const basis = learned ? `based on your last ${recent.length} multi-exercise workouts` : 'until three multi-exercise workouts are logged within six weeks'
+  return {
+    movements,
+    limit: usualSets,
+    perExercise: compact ? SETS_PER_MOVEMENT : undefined,
+    volumeNote: `Up to ${usualSets} working sets across as many as ${movements} exercises, ${basis}. ${compact ? 'No more than two sets per exercise.' : 'Bobby aims for about two sets per exercise.'}`,
+  }
+}
+
+function median(values: number[]) {
+  const sorted = values.sort((a, b) => a - b)
+  return Math.round((sorted[Math.floor(sorted.length / 2)] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2)
 }
 
 // Distribute sets in allocation order before sorting compounds first for logging.
@@ -104,9 +121,11 @@ function fitToVolume(selected: SelectedExercise[], budget: ReturnType<typeof ses
 
 function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
   const targets = chooseMuscleTargets(input)
-  const selected = selectExercises(targets, input, DEFAULT_EXERCISE_BUDGET)
   const budget = sessionBudget(input)
-  const timeSelection = selected.slice(0, targetLimit(input.todaysContext.availableMinutes))
+  const selected = selectExercises(targets, input, budget)
+  const minutes = input.todaysContext.availableMinutes
+  const slotMinutes = SETS_PER_MOVEMENT * MINUTES_PER_WORKING_SET + MINUTES_PER_EXERCISE_TRANSITION
+  const timeSelection = minutes === undefined ? selected : selected.slice(0, Math.max(1, Math.floor((minutes + MINUTES_PER_EXERCISE_TRANSITION) / slotMinutes)))
   const sized = fitToVolume(timeSelection, budget)
   const plannedExercises = fitToTime(sized, input.todaysContext.availableMinutes).map((planned) => ({
     ...planned,
@@ -120,9 +139,9 @@ function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
     .filter((item) => includedExerciseIds.has(item.exercise.id))
     .map((item) => item.target.muscle))
   const sessionNote = plannedExercises.length < SHORT_SESSION_THRESHOLD
-    ? plannedExercises.length < sized.length || timeSelection.length < Math.min(selected.length, budget.limit ?? Infinity)
+    ? plannedExercises.length < sized.length || timeSelection.length < selected.length
       ? `A shorter workout to fit your ${input.todaysContext.availableMinutes}-minute limit.`
-      : sized.length < timeSelection.length ? 'Fewer movements fit your usual working-set count.'
+      : budget.limit === sized.length ? 'Fewer movements fit your usual working-set count.'
       : `Only ${plannedExercises.length} suitable ${plannedExercises.length === 1 ? 'movement fits' : 'movements fit'} your recent training, equipment, goals, and exercise choices. Extra overlapping work has not been added just to fill the session.`
     : undefined
   const recoveryReasons = resolveMusclePriorities(input.preferences).orderedMuscles.filter((muscle) => !isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle))).map((muscle) => `${muscle} isn't prioritized today because you trained it recently.`)
@@ -229,13 +248,18 @@ function allocationReason(muscle: string, source: string, desiredFrequency: numb
  * Historical features remain direct-only; this loop only credits supporting
  * overlap accumulated by exercises selected for today's workout.
  */
-function selectExercises(targets: MuscleTarget[], input: TrainingInput, limit: number): SelectedExercise[] {
+function selectExercises(targets: MuscleTarget[], input: TrainingInput, budget: ReturnType<typeof sessionBudget>): SelectedExercise[] {
   const selectedIds = new Set<string>()
   const selected: SelectedExercise[] = []
   const emphasis = targets.filter((target) => target.emphasis)
   const coverage = targets.filter((target) => !target.emphasis)
-  while (selected.length < limit) {
-    const stimulus = workoutMuscleStimulus(selected)
+  while (selected.length < budget.movements) {
+    // Credit only sets likely to survive allocation, especially for secondary muscles.
+    const { limit } = budget
+    const projected = limit === undefined ? selected : selected.map((item, index) => ({
+      ...item, sets: Math.min(item.sets, budget.perExercise ?? Infinity, Math.ceil((limit - index) / budget.movements)),
+    }))
+    const stimulus = workoutMuscleStimulus(projected)
     const choice = chooseNextExercise(emphasis, selected, selectedIds, stimulus, input)
       ?? chooseNextExercise(coverage, selected, selectedIds, stimulus, input)
     if (!choice) break
@@ -369,11 +393,6 @@ function allocatedSets({ exercise, target }: Pick<SelectedExercise, 'exercise' |
   if (target.features.volumeState === 'high recent volume') return Math.max(1, Math.min(exercise.defaultSets, weightedDefault - 1))
   if (target.desiredFrequency > 0 && target.features.frequency7Days >= target.desiredFrequency) return Math.max(1, Math.min(exercise.defaultSets, weightedDefault))
   return Math.max(1, weightedDefault)
-}
-
-function targetLimit(availableMinutes: number | undefined) {
-  if (availableMinutes === undefined) return DEFAULT_EXERCISE_BUDGET
-  return Math.max(1, Math.min(DEFAULT_EXERCISE_BUDGET, Math.floor((availableMinutes + 2) / 8)))
 }
 
 function estimateMinutes(planned: { sets: number }[]) { return planned.reduce((total, item) => total + item.sets * MINUTES_PER_WORKING_SET, 0) + planned.length * MINUTES_PER_EXERCISE_TRANSITION }

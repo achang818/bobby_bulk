@@ -2141,10 +2141,15 @@ in-progress prescriptions keep their set counts.
 
 - Match recent workouts (default) uses the rounded median of the latest five
   completed sessions within 42 calendar days with working sets for at least two
-  exercises. Until three qualify, use standard sets.
-- Up to 2 sets per exercise caps each movement independently.
+  exercises. Until three qualify, start with a ceiling of 12 working sets.
+- Up to 2 sets per exercise adds a per-movement cap to the same total budget.
 - Standard sets keeps the existing goal and priority allocation.
 
-The median is a ceiling, never a quota. Allocate one set per movement in selection
+Aim for the larger of the recent median movement count and half the set budget
+rounded up. Keep at least one set per movement. This target adapts to history
+and has no fixed exercise ceiling. Stop early for limited time, recovery,
+equipment or lack of useful coverage.
+
+The median set count is a ceiling in automatic mode, never a quota. Allocate one set per movement in selection
 order before assigning second and later sets. Apply time constraints and calculate
 load guidance using the final prescription. These are planning heuristics.
