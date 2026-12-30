@@ -278,3 +278,38 @@ describe('Recommended Workout generation', () => {
     expect(generated(input)).toEqual(generated(input))
   })
 })
+
+describe('Recommended workout volume', () => {
+  function multi(date: string, count: number) {
+    const workout = session(date, date, 'lat-pulldown', 8, count)
+    workout.sets[0].exerciseId = 'dumbbell-curl'
+    workout.sets.push({ ...workout.sets[0], id: 'warm', setType: 'warm-up' })
+    return workout
+  }
+  const history = [multi('2026-09-02', 8), multi('2026-08-23', 26), multi('2026-08-29', 6)]
+  const counts = (result: ReturnType<typeof generated>) => result.workout.plannedExercises!.map((item) => item.sets)
+  it('uses the median working set count and spreads sets across movements', () => {
+    const result = generated({ history })
+    expect(counts(result)).toEqual([2, 2, 2, 2])
+    expect(result.volumeNote).toContain('8 working sets')
+    expect(counts(generated({ history, todaysContext: context({ recommendedVolume: 'standard' }) })).reduce((a, b) => a + b)).toBeGreaterThan(8)
+  })
+  it('waits for three recent completed multi-exercise sessions', () => {
+    const sparse = [...history.slice(1), latsSession(), multi('2026-06-01', 4), multi('2026-09-13', 4),
+      { ...multi('2026-09-01', 4), status: 'in-progress' as const }]
+    expect(generated({ history: sparse }).volumeNote).toBeUndefined()
+  })
+  it('uses only the last five qualifying workouts and never prescribes zero sets', () => {
+    const result = generated({ history: [...history, ...[3, 4, 5].map((day) => multi(`2026-09-0${day}`, 2))] })
+    expect(counts(result)).toEqual([1, 1])
+    expect(result.sessionNote).toContain('usual working-set count')
+    expect(result.workout.exerciseIds).toHaveLength(2)
+  })
+  it('supports two sets with no history and respects shorter time limits', () => {
+    const compact = generated({ todaysContext: context({ recommendedVolume: 'two-sets' }) })
+    expect(counts(compact)).toEqual([2, 2, 2, 2])
+    const short = generated({ todaysContext: context({ recommendedVolume: 'two-sets', availableMinutes: 6 }) })
+    expect(counts(short)).toEqual([1])
+    expect(createWorkoutSession(short.workout).plannedExercises).toEqual(short.workout.plannedExercises)
+  })
+})

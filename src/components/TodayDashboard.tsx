@@ -11,6 +11,7 @@ type Props = {
     plan: WorkoutTemplate;
     reasons: string[];
     sessionNote?: string;
+    volumeNote?: string;
     workouts: Workout[];
     preferences: UserPreferences;
     gyms: Gym[];
@@ -30,7 +31,7 @@ type Props = {
     children?: ReactNode;
 };
 
-export function TodayDashboard({ asOf, plan, reasons, sessionNote, workouts, preferences, gyms, context, inProgress, loggedSets, workload, onContextChange, onSaveGym, exerciseChoiceMessage, hasExerciseChoices, onSkipExercise, onResetExerciseChoices, onStart, onPlans, onHistory, children }: Props) {
+export function TodayDashboard({ asOf, plan, reasons, sessionNote, volumeNote, workouts, preferences, gyms, context, inProgress, loggedSets, workload, onContextChange, onSaveGym, exerciseChoiceMessage, hasExerciseChoices, onSkipExercise, onResetExerciseChoices, onStart, onPlans, onHistory, children }: Props) {
     const planned = plan.plannedExercises ?? [];
     const totalSets = planned.reduce((total, exercise) => total + exercise.sets, 0);
     const lastWorkout = [...workouts].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -78,6 +79,16 @@ export function TodayDashboard({ asOf, plan, reasons, sessionNote, workouts, pre
                 <section className="mini-panel context-panel"><div className="panel-title"><span>Make it fit your day</span></div><p className="brief-note">{inProgress ? "Changes apply to your next session." : "Adjust these before you start."}</p>
                     <label className="context-select">Training at<select value={context.gymId} onChange={(event) => onContextChange({ ...context, gymId: event.target.value })}>{gyms.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                     <label className="context-select">Time available <span className="optional-label">(minutes)</span><input type="number" min="10" max="240" placeholder="No time limit" value={context.availableMinutes ?? ""} onChange={(event) => onContextChange({ ...context, availableMinutes: event.target.value ? Number(event.target.value) : undefined })} /></label>
+                    <label className="context-select">Recommended workout volume
+                        <select value={context.recommendedVolume ?? "auto"} onChange={(event) => onContextChange({ ...context, recommendedVolume: event.target.value as TodaysContext["recommendedVolume"] })}>
+                            <option value="auto">Match recent workouts</option>
+                            <option value="two-sets">Up to 2 sets per exercise</option>
+                            <option value="standard">Standard sets</option>
+                        </select>
+                    </label>
+                    <p className="brief-note" aria-live="polite">{volumeNote ?? (context.recommendedVolume === "standard"
+                        ? "Sets follow your goals and muscle priorities without a session cap."
+                        : "Using standard sets until you log three multi-exercise workouts within six weeks.")}</p>
                     <details className="equipment-disclosure"><summary>Unavailable equipment{context.unavailableEquipment.length > 0 ? ` (${context.unavailableEquipment.length})` : ""}</summary><fieldset className="equipment-options"><legend className="sr-only">Equipment unavailable today</legend>{[...(gym?.equipment.filter((tag) => tag !== 'bodyweight') ?? []), 'bodyweight' as const].map((equipment) => <label key={equipment}><input type="checkbox" checked={context.unavailableEquipment.includes(equipment)} onChange={() => onContextChange({ ...context, unavailableEquipment: context.unavailableEquipment.includes(equipment) ? context.unavailableEquipment.filter((item) => item !== equipment) : [...context.unavailableEquipment, equipment] })} />{equipmentLabels[equipment]}</label>)}</fieldset></details>
                     <GymProfiles gyms={gyms} selectedId={context.gymId} onSave={onSaveGym} />
                 </section>

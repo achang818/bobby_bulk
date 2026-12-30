@@ -95,6 +95,7 @@ export interface TodaysContext {
   availableEquipment?: EquipmentTag[]
   unavailableEquipment: EquipmentTag[]
   availableMinutes?: number
+  recommendedVolume?: 'auto' | 'two-sets' | 'standard'
 }
 
 export interface LoggedSet {

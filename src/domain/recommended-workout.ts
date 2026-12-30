@@ -33,6 +33,7 @@ export interface RecommendedWorkout {
   targetMuscles: string[]
   reasons: string[]
   sessionNote?: string
+  volumeNote?: string
   prescriptionChanges?: SessionPrescriptionChange[]
 }
 
@@ -67,10 +68,47 @@ function resolveTrainingInput(input: RecommendedWorkoutInput): TrainingInput {
   return { ...context, trainingState: resolved, coachingPreferences: deriveCoachingPreferences(resolved, input.decisions) }
 }
 
+// Outcomes are chronological and contain only completed, validated sessions.
+// Ignore single-movement logs so a quick accessory session can't set the budget.
+function sessionBudget({ trainingState, todaysContext }: TrainingInput) {
+  if (todaysContext.recommendedVolume === 'standard') return {}
+  if (todaysContext.recommendedVolume === 'two-sets') {
+    return { perExercise: 2, volumeNote: 'Up to two working sets per exercise. Your time limit can reduce this further.' }
+  }
+  const cutoff = Date.parse(trainingState.asOf) - 41 * 86_400_000
+  const totals = trainingState.outcomes
+    .filter((session) => Date.parse(session.date) >= cutoff && session.exercises.filter((item) => item.workingSets.length > 0).length >= 2)
+    .slice(-5).map((session) => session.workingSets).sort((a, b) => a - b)
+  if (totals.length < 3) return {}
+  const mid = Math.floor(totals.length / 2)
+  const limit = Math.round((totals[mid] + totals[Math.floor((totals.length - 1) / 2)]) / 2)
+  return { limit, volumeNote: `Up to ${limit} working sets, based on the median of your last ${totals.length} multi-exercise workouts in the past six weeks.` }
+}
+
+// Distribute sets in allocation order before sorting compounds first for logging.
+function fitToVolume(selected: SelectedExercise[], budget: ReturnType<typeof sessionBudget>) {
+  const items = selected.map((item) => ({ ...item, sets: Math.min(item.sets, budget.perExercise ?? item.sets) }))
+  if (budget.limit === undefined) return items
+  let remaining = budget.limit
+  const allocated = items.map((item) => ({ ...item, sets: 0 }))
+  for (let round = 1; remaining > 0 && items.some((item) => item.sets >= round); round++) {
+    for (const [index, item] of items.entries()) {
+      if (remaining && item.sets >= round) {
+        allocated[index].sets++
+        remaining--
+      }
+    }
+  }
+  return allocated.filter((item) => item.sets > 0)
+}
+
 function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
   const targets = chooseMuscleTargets(input)
   const selected = selectExercises(targets, input, DEFAULT_EXERCISE_BUDGET)
-  const plannedExercises = fitToTime(selected.slice(0, targetLimit(input.todaysContext.availableMinutes)), input.todaysContext.availableMinutes).map((planned) => ({
+  const budget = sessionBudget(input)
+  const timeSelection = selected.slice(0, targetLimit(input.todaysContext.availableMinutes))
+  const sized = fitToVolume(timeSelection, budget)
+  const plannedExercises = fitToTime(sized, input.todaysContext.availableMinutes).map((planned) => ({
     ...planned,
     loadRecommendation: calibrateProgressionLoad(recommendExerciseLoadFromState(input.exercises.find((exercise) => exercise.id === planned.exerciseId)!, planned, exerciseTrainingState(input.trainingState, planned.exerciseId), input.trainingState.unit, input.availableLoads), planned, input.coachingPreferences),
   }))
@@ -82,8 +120,9 @@ function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
     .filter((item) => includedExerciseIds.has(item.exercise.id))
     .map((item) => item.target.muscle))
   const sessionNote = plannedExercises.length < SHORT_SESSION_THRESHOLD
-    ? plannedExercises.length < selected.length && input.todaysContext.availableMinutes !== undefined
+    ? plannedExercises.length < sized.length || timeSelection.length < Math.min(selected.length, budget.limit ?? Infinity)
       ? `A shorter workout to fit your ${input.todaysContext.availableMinutes}-minute limit.`
+      : sized.length < timeSelection.length ? 'Fewer movements fit your usual working-set count.'
       : `Only ${plannedExercises.length} suitable ${plannedExercises.length === 1 ? 'movement fits' : 'movements fit'} your recent training, equipment, goals, and exercise choices. Extra overlapping work has not been added just to fill the session.`
     : undefined
   const recoveryReasons = resolveMusclePriorities(input.preferences).orderedMuscles.filter((muscle) => !isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle))).map((muscle) => `${muscle} isn't prioritized today because you trained it recently.`)
@@ -97,7 +136,7 @@ function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
     plannedExercises,
     exerciseIds: plannedExercises.map((planned) => planned.exerciseId),
   }
-  return { authority: 'recommended', workout, targetMuscles, reasons, ...(sessionNote ? { sessionNote } : {}) }
+  return { authority: 'recommended', workout, targetMuscles, reasons, volumeNote: budget.volumeNote, ...(sessionNote ? { sessionNote } : {}) }
 }
 
 /** Replace one preview slot without editing preferences, saved plans, or other slots. */
