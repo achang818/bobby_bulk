@@ -297,7 +297,9 @@ describe('Recommended workout volume', () => {
   it('waits for three recent completed multi-exercise sessions', () => {
     const sparse = [...history.slice(1), latsSession(), multi('2026-06-01', 4), multi('2026-09-13', 4),
       { ...multi('2026-09-01', 4), status: 'in-progress' as const }]
-    expect(generated({ history: sparse }).volumeNote).toContain('Up to 12 working sets until')
+    const result = generated({ history: sparse })
+    expect(counts(result)).toEqual([2, 2, 2, 2, 2, 2])
+    expect(result.volumeNote).toContain('until three multi-exercise workouts')
   })
   it('uses only the last five qualifying workouts and never prescribes zero sets', () => {
     const result = generated({ history: [...history, ...[3, 4, 5].map((day) => multi(`2026-09-0${day}`, 2))] })
