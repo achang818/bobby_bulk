@@ -107,8 +107,7 @@ export function captureSessionGym(session: WorkoutSession, gym: Gym, context: To
   return { ...session, gym: structuredClone(gym), context: structuredClone(contextForGym(context, gym)) }
 }
 
-/** Shared app boundary: resolve contextual changes, then capture that exact session. */
-export function createWorkoutSessionForToday(plan: WorkoutTemplate, recommendations: Recommendation[], exercises: Exercise[], unit: WeightUnit, decisions?: RecommendationDecision[]): WorkoutSession {
+export function recommendationsForSession(plan: WorkoutTemplate, recommendations: Recommendation[], unit: WeightUnit, decisions?: RecommendationDecision[]) {
   const latest = latestPlanDecisions(decisions ?? [], plan.id)
   const selected = recommendations.filter((recommendation) => {
     const decision = decisionForRecommendation(recommendation, latest, plan.id, unit)
@@ -117,6 +116,12 @@ export function createWorkoutSessionForToday(plan: WorkoutTemplate, recommendati
     if (!decisions) return true // Compatibility: caller already selected applicable changes.
     return decision?.decision === 'accepted'
   })
+  return { selected, latest }
+}
+
+/** Shared app boundary: resolve contextual changes, then capture that exact session. */
+export function createWorkoutSessionForToday(plan: WorkoutTemplate, recommendations: Recommendation[], exercises: Exercise[], unit: WeightUnit, decisions?: RecommendationDecision[]): WorkoutSession {
+  const { selected, latest } = recommendationsForSession(plan, recommendations, unit, decisions)
   const before = plannedExercisesFor(plan, exercises)
   const resolved = resolveWorkoutForToday(plan, selected, exercises, unit)
   const session = createWorkoutSession(resolved, undefined, unit)

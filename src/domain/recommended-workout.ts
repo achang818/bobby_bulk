@@ -26,6 +26,8 @@ export interface RecommendedWorkoutInput {
   asOf?: string
   decisions?: import('./models').RecommendationDecision[]
   trainingState?: TrainingState
+  sharedMuscles?: string[]
+  splitExercises?: string[]
 }
 
 export interface RecommendedWorkout {
@@ -127,6 +129,12 @@ function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
   const slotMinutes = SETS_PER_MOVEMENT * MINUTES_PER_WORKING_SET + MINUTES_PER_EXERCISE_TRANSITION
   const timeSelection = minutes === undefined ? selected : selected.slice(0, Math.max(1, Math.floor((minutes + MINUTES_PER_EXERCISE_TRANSITION) / slotMinutes)))
   const sized = fitToVolume(timeSelection, budget)
+  // Reserve some work for overlapping muscles on the following split day.
+  const shared = input.sharedMuscles ?? []
+  const overlaps = (exercise: Exercise) => exercise.primaryMuscles.some(m => shared.some(other => sameMuscle(m, other)))
+  for (const item of sized) {
+    if (overlaps(item.exercise)) item.sets = Math.min(item.sets, SETS_PER_MOVEMENT)
+  }
   const plannedExercises = fitToTime(sized, input.todaysContext.availableMinutes).map((planned) => ({
     ...planned,
     loadRecommendation: calibrateProgressionLoad(recommendExerciseLoadFromState(input.exercises.find((exercise) => exercise.id === planned.exerciseId)!, planned, exerciseTrainingState(input.trainingState, planned.exerciseId), input.trainingState.unit, input.availableLoads), planned, input.coachingPreferences),
@@ -176,6 +184,7 @@ function skipFromTrainingState(input: TrainingInput, current: RecommendedWorkout
     coachingPreferences: input.coachingPreferences,
     constraints: { ...input.todaysContext, excludedExerciseIds: [...skippedIds, ...slots.map((item) => item.exerciseId)], requireSameCategory: true },
   }).find(({ exercise, roleMatch, compatibility }) => roleMatch === 'preserved' && compatibility !== 'weak'
+    && (slot.sets <= SETS_PER_MOVEMENT || !exercise.primaryMuscles.some(m => input.sharedMuscles?.some(other => sameMuscle(m, other))))
     && matchesGoals(exercise, input.preferences)
     && exercise.primaryMuscles.every((muscle) => isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle)))
     && !others.some((other) => other.type === exercise.type && other.movementPattern === exercise.movementPattern
@@ -350,6 +359,8 @@ function exerciseSelectionOrder(left: Exercise, right: Exercise, input: Training
   const progression = progressionRank(rightFeatures) - progressionRank(leftFeatures)
   if (progression) return progression
   if (preference) return preference
+  const familiar = Number(input.splitExercises?.includes(right.id) ?? false) - Number(input.splitExercises?.includes(left.id) ?? false)
+  if (familiar) return familiar
   const behavior = behavioralBias(right.id, input.coachingPreferences) - behavioralBias(left.id, input.coachingPreferences)
   if (behavior) return behavior
   // Useful history favors continuity. Recent use alone never creates a penalty.

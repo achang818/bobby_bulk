@@ -2153,3 +2153,22 @@ equipment or lack of useful coverage.
 The median set count is a ceiling in automatic mode, never a quota. Allocate one set per movement in selection
 order before assigning second and later sets. Apply time constraints and calculate
 load guidance using the final prescription. These are planning heuristics.
+
+### Today and the active split
+
+Today follows the first saved split by default. Without an explicit split,
+saved plans form the initial rotation. Edit rotation controls membership
+and order independently of the plan library. With no eligible days, Today
+uses Freestyle. An individual day can be selected before starting.
+
+- Follow my split uses the saved day and the same equipment, time and accepted
+  changes as starting the plan directly. Changes for today stay temporary.
+- Recommended generates from the day's primary muscles, favors saved movements
+  when other signals tie, and limits each exercise sharing primary muscles with
+  the next day to two sets. Recovery and equipment constraints still apply.
+- Freestyle ignores the rotation when generating a session.
+
+The next day follows the latest completed, nonempty session linked to a day
+by ID. Recommended sessions use a separate linked ID to keep plan decisions
+independent. Imported Hevy routine IDs are respected when supplied. Drafts,
+cancellations and independent sessions do not advance the rotation.

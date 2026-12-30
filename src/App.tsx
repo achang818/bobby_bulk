@@ -17,7 +17,7 @@ import { contextForGym, defaultGym } from "./domain/gyms";
 import { exercises } from "./domain/exercises";
 import { workoutTemplates } from "./domain/templates";
 import { comparePlannedVsActual } from "./domain/features";
-import { deriveTrainingState, exerciseTrainingState } from "./domain/training-state";
+import { deriveTrainingState, exerciseTrainingState, isMuscleOpportunity, muscleTrainingState } from "./domain/training-state";
 import { resolveMusclePriorities } from "./domain/muscle-priorities";
 import { evaluateSplit } from "./domain/split-evaluator";
 import { generateRecommendations, recommendationExerciseId } from "./domain/recommendations";
@@ -26,8 +26,10 @@ import { loadLocalFileSnapshot, restoreBrowserData, saveLocalFileSnapshot } from
  import { clearActiveWorkoutSession, loadActiveWorkoutSession, loadPlans, loadPreferences, loadWorkouts, loadGyms, loadRecommendationDecisions, loadTodaysContext, deletePlan, deleteWorkout, persistWorkouts, saveActiveWorkoutSession, savePlan, savePreferences, saveRecommendationDecision, saveWorkout, updateWorkout, saveTodaysContext, } from "./domain/storage";
 import { affectedExerciseIds, decisionForRecommendation } from "./domain/session-provenance";
 import { applyAcceptedRecommendation } from "./domain/plan-actions";
-import { captureSessionGym, completeWorkoutSession, createPlannedExercise, createWorkoutSession, createWorkoutSessionForToday, planExerciseIds, plannedExercisesFor, resolveWorkoutForToday, sessionExercises, sessionLoadInput } from "./domain/workout-session";
-import { saveGyms } from "./domain/storage";
+import { recommendationsForSession, captureSessionGym, completeWorkoutSession, createPlannedExercise, createWorkoutSession, createWorkoutSessionForToday, planExerciseIds, plannedExercisesFor, resolveWorkoutForToday, sessionExercises, sessionLoadInput } from "./domain/workout-session";
+import { SplitControls } from "./components/SplitControls";
+import { resolveRotation, rotationId, splitDay, splitFocus } from "./domain/split-day";
+import { saveGyms, loadSplits, saveSplit } from "./domain/storage";
 import { convertWeight, displayWeight, effectiveLoad } from "./domain/units";
 import type { TrainingState, LoggedSet, Recommendation, TrainingGoal, UserPreferences, WeightUnit, Workout, WorkoutSession, WorkoutTemplate, Gym, RecommendationDecision, TodaysContext, Split, } from "./domain/models";
 type SetInput = {
@@ -50,7 +52,8 @@ function App() {
     const [setInputOverrides, setSetInputOverrides] = useState<Record<string, SetInput>>({});
     const [showLogger, setShowLogger] = useState(() => Boolean(loadActiveWorkoutSession()));
     const [recommendationDecisions, setRecommendationDecisions] = useState<RecommendationDecision[]>(() => loadRecommendationDecisions());
-    const [activePlan, setActivePlan] = useState<WorkoutTemplate>(() => loadPlans()[0] ?? emptyPlan);
+    const [openedPlan, setActivePlan] = useState<WorkoutTemplate>(() => loadPlans()[0] ?? emptyPlan);
+    const [savedSplit, setSavedSplit] = useState(() => loadSplits()[0]);
     const [plans, setPlans] = useState<WorkoutTemplate[]>(() => loadPlans());
     const [preferences, setPreferences] = useState<UserPreferences>(() => loadPreferences());
     const [gyms, setGyms] = useState<Gym[]>(() => {
@@ -70,6 +73,7 @@ function App() {
             const restoredActiveSession = loadActiveWorkoutSession();
             setWorkouts(loadWorkouts());
             setPlans(restoredPlans);
+            setSavedSplit(loadSplits()[0]);
             setActivePlan(restoredPlans[0] ?? emptyPlan);
             setPreferences(restoredPreferences);
             setGyms(restoredGyms.length ? restoredGyms : [defaultGym]);
@@ -95,7 +99,7 @@ function App() {
         void saveLocalFileSnapshot().catch(() => {
             // Keep the app offline-first when the local development server is unavailable.
         });
-    }, [activeSession, gyms, localFileReady, plans, preferences, recommendationDecisions, todaysContext, workouts]);
+    }, [activeSession, gyms, localFileReady, savedSplit, plans, preferences, recommendationDecisions, todaysContext, workouts]);
     useEffect(() => {
         if (!localFileReady)
             return;
@@ -148,8 +152,24 @@ function App() {
         return () => { window.clearInterval(timer); window.removeEventListener('focus', updateDate); };
     }, []);
     const trainingState = useMemo(() => deriveTrainingState(exercises, workouts, previewDate, preferences.weightUnit, resolveMusclePriorities(preferences).orderedMuscles), [workouts, previewDate, preferences]);
-    const recommendedInput = useMemo(() => ({ exercises, history: workouts, preferences, todaysContext: gymContext, asOf: previewDate, trainingState, decisions: recommendationDecisions }), [workouts, preferences, gymContext, previewDate, trainingState, recommendationDecisions]);
-    const basePreview = useMemo(() => generateRecommendedWorkout(recommendedInput), [recommendedInput]);
+    const rotation = useMemo(() => resolveRotation(plans, savedSplit), [plans, savedSplit]);
+    const selection = splitDay(rotation, workouts, previewDate, gymContext);
+    const { day, next, mode } = selection;
+    const following = mode === "follow";
+    const activePlan = !activeSession && following && day ? day : openedPlan;
+    const currentSplit = useMemo<Split | undefined>(() => rotation.length ? {
+        id: savedSplit?.id ?? rotationId, name: savedSplit?.name ?? "My split", workoutIds: rotation.map(p => p.id),
+    } : undefined, [rotation, savedSplit]);
+    const recommendedInput = useMemo(() => ({
+        exercises, history: workouts, preferences, todaysContext: gymContext, asOf: previewDate, trainingState, decisions: recommendationDecisions,
+        ...(mode === "guided" && day ? splitFocus(day, next, exercises) : {}),
+    }), [workouts, preferences, gymContext, previewDate, trainingState, recommendationDecisions, mode, day, next]);
+    const basePreview = useMemo<RecommendedWorkout>(() => {
+        if (mode === "follow" && day) return { authority: "recommended", workout: day, targetMuscles: [], reasons: [] };
+        const generated = generateRecommendedWorkout(recommendedInput);
+        if (mode !== "guided" || !day) return generated;
+        return { ...generated, workout: { ...generated.workout, id: "split:" + day.id, name: day.name + " · Recommended" } };
+    }, [recommendedInput, day, mode]);
     const [exerciseChoices, setExerciseChoices] = useState<{ base: RecommendedWorkout; skippedIds: string[] }>();
     const skippedIds = exerciseChoices?.base === basePreview ? exerciseChoices.skippedIds : [];
     const previewChanges = useMemo(() => {
@@ -162,12 +182,23 @@ function App() {
         return result;
     }, [basePreview, recommendedInput, exerciseChoices]);
     const recommendedPreview = previewChanges.recommendation;
-    const previewPlan = activeSession ? { ...activePlan, name: activeSession.title, focus: activeSession.title, plannedExercises: sessionExercises(activeSession) } : recommendedPreview.workout;
     const activePlanExerciseIds = planExerciseIds(activePlan);
-    const currentSplit = useMemo<Split | undefined>(() => plans.length ? { id: "current-plan-collection", name: "Current plans", workoutIds: plans.map((plan) => plan.id) } : undefined, [plans]);
-    const planRecommendations = useMemo(() => generateRecommendations({ plan: activePlan, exercises, history: workouts, trainingState, preferences, todaysContext: coachingContext, decisions: recommendationDecisions, split: currentSplit, splitWorkouts: plans, authority: activePlan.planningAuthority ?? "user-plan" }), [activePlan, currentSplit, plans, preferences, recommendationDecisions, coachingContext, workouts, trainingState]);
-    const sessionRecommendations = useMemo(() => planRecommendations.filter((recommendation) => recommendation.trace.ruleId === "adapt-unavailable-equipment" || (recommendation.trace.ruleId === "adapt-available-time" && decisionForRecommendation(recommendation, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision !== "dismissed") || decisionForRecommendation(recommendation, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision === "accepted"), [planRecommendations, recommendationDecisions, activePlan.id, preferences.weightUnit]);
+    const planRecommendations = useMemo(() => generateRecommendations({ plan: activePlan, exercises, history: workouts, trainingState, preferences, todaysContext: coachingContext, decisions: recommendationDecisions, split: currentSplit, splitWorkouts: rotation, authority: activePlan.planningAuthority ?? "user-plan" }), [activePlan, currentSplit, rotation, preferences, recommendationDecisions, coachingContext, workouts, trainingState]);
+    const sessionRecommendations = useMemo(() => recommendationsForSession(activePlan, planRecommendations, preferences.weightUnit, recommendationDecisions).selected,
+        [activePlan, planRecommendations, preferences.weightUnit, recommendationDecisions]);
     const resolvedPlan = useMemo(() => resolveWorkoutForToday(activePlan, sessionRecommendations, exercises, preferences.weightUnit), [activePlan, sessionRecommendations, preferences.weightUnit]);
+    const splitPreview = following ? { ...resolvedPlan, focus: activePlan.name } : undefined;
+    const resting = recommendedInput.focusMuscles?.filter(muscle => !isMuscleOpportunity(muscleTrainingState(trainingState, muscle)));
+    const recoveryNote = resting?.length ? "Recent training left these muscles out of today's focus — " + resting.join(", ") + "." : undefined;
+    const previewPlan = activeSession ? { ...openedPlan, name: activeSession.title, focus: activeSession.title, plannedExercises: sessionExercises(activeSession) } : splitPreview ?? recommendedPreview.workout;
+    const splitChanges = following ? sessionRecommendations.filter(r => r.trace.ruleId.startsWith("adapt-")).map(r => r.reason) : [];
+    const daySummary = following ? "Your saved exercises and sets, adjusted for available time and equipment."
+        : mode === "guided" ? "Built around " + day?.name + (next && recommendedInput.sharedMuscles?.length ? ". Exercises targeting muscles trained again next time are limited to two sets each." : ".")
+        : "Built independently from your split using recent training and available equipment.";
+    function changeRotation(workoutIds: string[]) {
+        setSavedSplit(saveSplit({ id: rotationId, name: "My split", workoutIds })[0]);
+        updateTodaysContext({ ...gymContext, splitDayId: undefined });
+    }
     const workoutExerciseIds = useMemo(() => activeSession ? sessionExercises(activeSession).map((exercise) => exercise.exerciseId) : planExerciseIds(resolvedPlan), [activeSession, resolvedPlan]);
     const sessionPlannedExercises = useMemo(() => resolvedPlan.plannedExercises ?? [], [resolvedPlan]);
     const sessionSets = activeSession?.sets ?? [];
@@ -250,6 +281,8 @@ function App() {
             return;
         const workout = { ...completeWorkoutSession(activeSession), unit: sessionUnit };
         setWorkouts(saveWorkout(workout, workouts));
+        if (gymContext.splitDayId && rotation.some(p => p.id === workout.workoutId || "split:" + p.id === workout.workoutId))
+            updateTodaysContext({ ...gymContext, splitDayId: undefined });
         setCompletedWorkoutId(workout.id);
         setActiveSession(null);
         setShowLogger(false);
@@ -261,7 +294,7 @@ function App() {
             setShowLogger(true);
             return;
         }
-        const generatedRecommendations = generateRecommendations({ plan, exercises, history: workouts, trainingState, preferences, todaysContext: gymContext, decisions: recommendationDecisions, split: currentSplit, splitWorkouts: plans, authority: "user-plan" });
+        const generatedRecommendations = generateRecommendations({ plan, exercises, history: workouts, trainingState, preferences, todaysContext: gymContext, decisions: recommendationDecisions, split: currentSplit, splitWorkouts: rotation, authority: "user-plan" });
         const session = captureSessionGym(plan.id === "empty-workout" ? createWorkoutSession(plan, [], preferences.weightUnit) : createWorkoutSessionForToday(plan, generatedRecommendations, exercises, preferences.weightUnit, recommendationDecisions), currentGym, gymContext);
         session.adaptationNotes = generatedRecommendations.filter((recommendation) => recommendation.trace.ruleId === "adapt-unavailable-equipment").map((recommendation) => recommendation.reason);
         if (!session.plannedExercises?.length && plan.id !== "empty-workout") { setStartNotice(`No exercises from ${plan.name} fit today's gym and time settings. Adjust those settings before starting. Your saved plan is unchanged.`); return; }
@@ -280,6 +313,7 @@ function App() {
             return;
         }
         setPicker(undefined); setConfirmCancel(false);
+        if (following && day) return startPlan(day);
         const recommended = recommendedPreview;
         const recommendedExercises = recommended.workout.plannedExercises ?? [];
         setActivePlan(recommended.workout);
@@ -302,6 +336,7 @@ function App() {
         if (JSON.stringify(updatedPlan) === JSON.stringify(activePlan))
             return;
         setActivePlan(updatedPlan);
+        if (!savedSplit) setSavedSplit(saveSplit({ id: rotationId, name: "My split", workoutIds: rotation.map(plan => plan.id) })[0]);
         setPlans(savePlan(updatedPlan));
     }
     return (<div className="app-shell">
@@ -315,13 +350,15 @@ function App() {
       <main id="top" tabIndex={-1}>
         {startNotice && <p className="session-size-note" role="alert">{startNotice}</p>}
         {activeSession && !showLogger && <div className="resume-banner"><span><strong>Workout in progress</strong><small>{sessionSets.length} {sessionSets.length === 1 ? "set" : "sets"} logged · saved on this device</small></span><button className="secondary-button" onClick={() => setShowLogger(true)}>Resume workout →</button></div>}
-        {view === "today" && <TodayDashboard plan={previewPlan} reasons={recommendedPreview.reasons} sessionNote={recommendedPreview.sessionNote} volumeNote={recommendedPreview.volumeNote} workouts={workoutsInCurrentUnit} preferences={preferences} gyms={gyms} context={gymContext} inProgress={Boolean(activeSession)} loggedSets={sessionSets.length} asOf={trainingState.asOf} workload={trainingState.workload} onContextChange={updateTodaysContext} onSaveGym={updateGym} exerciseChoiceMessage={previewChanges.message} hasExerciseChoices={skippedIds.length > 0} onResetExerciseChoices={() => setExerciseChoices(undefined)} onSkipExercise={(id) => setExerciseChoices((current) => ({ base: basePreview, skippedIds: [...(current?.base === basePreview ? current.skippedIds : []), id] }))} onStart={startRecommendedWorkout} onPlans={() => setView("plans")} onHistory={() => setView("history")}>
-            {activePlan.planningAuthority !== "recommended" && activePlanExerciseIds.length > 0 && <details className="saved-plan-suggestions mini-panel"><summary>Suggestions for {activePlan.name}</summary><p className="brief-note">Equipment and time adjustments apply to today's session. Other accepted changes update your saved plan. Start it from the Plans tab.</p>{planRecommendations.filter((item) => item.type !== "KEEP").map((item) => <RecommendationRow key={item.id} recommendation={item} unit={preferences.weightUnit} decision={decisionForRecommendation(item, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision} onDecision={handleRecommendationDecision} />)}{planRecommendations.every((item) => item.type === "KEEP") && <p className="brief-note">No changes suggested. Keep following your plan.</p>}</details>}
+        {view === "today" && <TodayDashboard plan={previewPlan} following={following} summary={daySummary}
+            controls={<SplitControls plans={plans} rotation={rotation} selection={selection} context={gymContext} onChange={updateTodaysContext} onOrder={changeRotation}/>}
+            reasons={following ? splitChanges : recommendedPreview.reasons} sessionNote={following ? splitChanges[0] : [recoveryNote, recommendedPreview.sessionNote].filter(Boolean).join(" ")} volumeNote={recommendedPreview.volumeNote} workouts={workoutsInCurrentUnit} preferences={preferences} gyms={gyms} context={gymContext} inProgress={Boolean(activeSession)} loggedSets={sessionSets.length} asOf={trainingState.asOf} workload={trainingState.workload} onContextChange={updateTodaysContext} onSaveGym={updateGym} exerciseChoiceMessage={previewChanges.message} hasExerciseChoices={skippedIds.length > 0} onResetExerciseChoices={() => setExerciseChoices(undefined)} onSkipExercise={(id) => setExerciseChoices((current) => ({ base: basePreview, skippedIds: [...(current?.base === basePreview ? current.skippedIds : []), id] }))} onStart={startRecommendedWorkout} onPlans={() => setView("plans")} onHistory={() => setView("history")}>
+            {following && !activeSession && activePlanExerciseIds.length > 0 && <details className="saved-plan-suggestions mini-panel"><summary>Suggestions for {activePlan.name}</summary><p className="brief-note">Equipment and time adjustments apply to today's session. Other accepted changes update your saved plan. Start the preview above to follow this plan.</p>{planRecommendations.filter((item) => item.type !== "KEEP").map((item) => <RecommendationRow key={item.id} recommendation={item} unit={preferences.weightUnit} decision={decisionForRecommendation(item, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision} onDecision={handleRecommendationDecision} />)}{planRecommendations.every((item) => item.type === "KEEP") && <p className="brief-note">No changes suggested. Keep following your plan.</p>}</details>}
         </TodayDashboard>}        {view === "history" && (<HistoryView onImport={localFileReady ? (data) => {
             setWorkouts(data.workouts);
             setPlans(data.plans);
             if (!activeSession && !plans.length && data.plans.length) setActivePlan(data.plans[0]);
-        } : undefined} key={completedWorkoutId ?? "history"} initialWorkoutId={completedWorkoutId} trainingState={trainingState} workouts={workouts} unit={preferences.weightUnit} onUpdate={(workout) => setWorkouts(updateWorkout(workout, workouts))} onDelete={(workoutId) => setWorkouts(deleteWorkout(workoutId, workouts))}/>)}        {view === "exercises" && <ExercisesView trainingState={trainingState} />}        {view === "plans" && (<PlansView preferences={preferences} trainingState={trainingState} plans={plans} onSave={(plan) => setPlans(savePlan(plan))} onStart={startPlan} onDelete={(planId) => setPlans(deletePlan(planId))}/>)}        {view === "goals" && (<GoalsView preferences={preferences} onSave={(next) => {
+        } : undefined} key={completedWorkoutId ?? "history"} initialWorkoutId={completedWorkoutId} trainingState={trainingState} workouts={workouts} unit={preferences.weightUnit} onUpdate={(workout) => setWorkouts(updateWorkout(workout, workouts))} onDelete={(workoutId) => setWorkouts(deleteWorkout(workoutId, workouts))}/>)}        {view === "exercises" && <ExercisesView trainingState={trainingState} />}        {view === "plans" && (<PlansView rotation={rotation} preferences={preferences} trainingState={trainingState} plans={plans} onSave={(plan) => setPlans(savePlan(plan))} onStart={startPlan} onDelete={(planId) => setPlans(deletePlan(planId))}/>)}        {view === "goals" && (<GoalsView preferences={preferences} onSave={(next) => {
                 setPreferences(savePreferences(next));
                 setView("today");
             }}/>)}      </main>      {showLogger && (<div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowLogger(false)}>          <section className="modal" role="dialog" aria-modal="true" ref={loggerRef} tabIndex={-1} aria-labelledby="logger-title">            <div className="modal-heading">              <div>                <p className="eyebrow">{activeSession?.title ?? activePlan.name}</p>                <h2 id="logger-title">Log workout</h2>              </div>              <button className="close-button" onClick={() => setShowLogger(false)} aria-label="Close logger">                ×              </button>            </div>            {activeSession?.gym && <p className="brief-note">Training at {activeSession.gym.name}. Gym changes apply to your next workout.</p>}
@@ -601,10 +638,11 @@ function ExerciseHistoryEvidence({ features, unit }: { unit: WeightUnit; feature
     </div>;
 }
 
-function PlansView({ preferences, trainingState, plans, onSave, onStart, onDelete, }: {
+function PlansView({ rotation, preferences, trainingState, plans, onSave, onStart, onDelete, }: {
     preferences: UserPreferences;
     trainingState: TrainingState;
     plans: WorkoutTemplate[];
+    rotation: WorkoutTemplate[];
     onSave: (plan: WorkoutTemplate) => void;
     onStart: (plan: WorkoutTemplate) => void;
     onDelete: (planId: string) => void;
@@ -627,7 +665,7 @@ function PlansView({ preferences, trainingState, plans, onSave, onStart, onDelet
     }
     const emptyWorkoutPlan: WorkoutTemplate = { ...emptyPlan, id: "empty-workout", name: "Empty workout", description: "Log any exercises you choose without changing a saved plan.", focus: "Manual logging" };
     const allPlans = [emptyWorkoutPlan, ...plans, ...workoutTemplates.filter((template) => !plans.some((plan) => plan.id === template.id)),];
-    const splitEvaluation = useMemo(() => evaluateSplit({ id: "current-plan-collection", name: "Current plans", workoutIds: plans.map((plan) => plan.id) }, plans, exercises, preferences, trainingState), [plans, preferences, trainingState]);
+    const splitEvaluation = useMemo(() => evaluateSplit({ id: "current-plan-collection", name: "Current plans", workoutIds: rotation.map((plan) => plan.id) }, rotation, exercises, preferences, trainingState), [rotation, preferences, trainingState]);
     useEffect(() => {
         const container = document.querySelector(".saved-plans");
         if (!container)
@@ -636,7 +674,7 @@ function PlansView({ preferences, trainingState, plans, onSave, onStart, onDelet
         panel.className = "split-summary";
         const assessment = splitEvaluation.overallAssessment;
         const coverage = splitEvaluation.muscleSummary.slice(0, 4).map((item) => `${item.muscle} ${item.plannedWorkingSets}`).join(" · ");
-        const headline = planCountLabel(plans.length);
+        const headline = planCountLabel(rotation.length);
         const observations = splitEvaluation.findings.slice(0, 2);
         const eyebrow = document.createElement("p");
         eyebrow.className = "eyebrow";
@@ -665,7 +703,7 @@ function PlansView({ preferences, trainingState, plans, onSave, onStart, onDelet
         }
         container.insertBefore(panel, container.children[1] ?? null);
         return () => panel.remove();
-    }, [plans.length, splitEvaluation]);
+    }, [rotation.length, splitEvaluation]);
     return (<>      <section className="page-intro compact">        <div>          <p className="eyebrow">Your training system</p>          <h1>Plans</h1>          <p className="lede">            Create the days you want to repeat. Bobby will keep the history and            progression underneath.          </p>        </div>      </section>      <div className="plan-builder-layout">        <section className="plan-builder">          <div className="section-heading">            <div>              <p className="eyebrow">New plan</p>              <h2>Build your own day</h2>            </div>            <span className="plan-count">{selectedIds.length} exercises</span>          </div>          <div className="input-row">            <label>              Plan name              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Pull day"/>            </label>            <label>              Focus              <input value={focus} onChange={(event) => setFocus(event.target.value)} placeholder="e.g. Back · Biceps"/>            </label>          </div>          <label className="add-exercise-label">            Add an exercise            <select value={exerciseToAdd} onChange={(event) => setExerciseToAdd(event.target.value)}>              {exercises.map((exercise) => (<option key={exercise.id} value={exercise.id}>                  {exercise.name}                </option>))}            </select>          </label>          <button className="secondary-button" onClick={addExercise}>            ＋ Add to plan          </button>          <div className="builder-list">            {selectedIds.length === 0 ? (<p className="empty-state">                Your plan is empty. Add the movements you want to train.              </p>) : (selectedIds.map((id, index) => {
             const exercise = exercises.find((item) => item.id === id);
             return exercise ? (<div className="builder-row" key={id}>                    <span>{String(index + 1).padStart(2, "0")}</span>                    <strong>{exercise.name}</strong>                    <small>                      {exercise.defaultSets} sets · {exercise.repRange.min}–                      {exercise.repRange.max}                    </small>                    <button onClick={() => setSelectedIds((current) => current.filter((item) => item !== id))} aria-label={`Remove ${exercise.name}`}>                      ×                    </button>                  </div>) : null;
@@ -675,7 +713,7 @@ function PlansView({ preferences, trainingState, plans, onSave, onStart, onDelet
                 }} aria-label={`Delete ${plan.name}`}>                    ×                  </button>)}              </div>            </article>))}        </aside>      </div>    </>);
 }
 function planCountLabel(count: number) {
-    return count === 0 ? "No saved plans yet" : count === 1 ? "1 saved plan" : `${count} saved plans`;
+    return count === 0 ? "No plans in rotation" : count === 1 ? "1 plan in rotation" : `${count} plans in rotation`;
 }
 function formatDate(date: string) {
     return new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", });
