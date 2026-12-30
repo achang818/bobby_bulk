@@ -380,3 +380,44 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 .logger-set-entry > .logger-picker .section-heading { flex-wrap: wrap; gap: 8px; }
 .logger-exercise-heading > span:nth-child(2) { min-width: 0; }
 .logger-exercise-heading strong { overflow-wrap: anywhere; }
+
+/* Session preview and training activity */
+.session-hero { background: radial-gradient(ellipse at top right, #346951, transparent 70%), #153a30; }
+.session-hero::after { width: 280px; height: 280px; top: -90px; right: -146px; border: 0; box-shadow: 0 0 0 25px #defabe0a, 0 0 0 52px #defabe09, 0 0 0 82px #defabe08; }
+.session-hero h2 { margin-top: 14px; text-wrap: balance; }
+.session-hero .primary-button { background: #d2f69c; }
+.session-metrics { flex-wrap: wrap; }
+.today-plan-row div .last-lift { display: block; color: #276149; font-weight: 700; text-transform: none; }
+.today-plan-row > .exercise-skip { min-height: 32px; padding: 4px 10px; background: #f0f5ec; border-radius: 8px; color: #305e46; }
+.today-plan-row > .exercise-skip:hover { background: #dfead6; }
+.archive-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(215px, 30%); gap: 32px; margin-bottom: 20px; padding: 22px; border: 1px solid var(--line); background: white; border-radius: 16px; }
+.archive-tools { display: grid; gap: 8px; align-content: center; min-width: 0; }
+.archive-tools input[type=search] { width: 100%; min-width: 0; border: 1px solid #cdd9cf; background: #fafbf8; padding: 12px; color: var(--ink); }
+.hevy-import label { display: inline-flex; align-items: center; margin-top: 6px; cursor: pointer; }
+.hevy-import label:focus-within { outline: 2px solid var(--accent); }
+.training-activity { min-width: 0; padding: 12px 0; }
+.activity-caption { font-size: 13px; color: var(--muted); }
+.activity-caption strong { font-size: 17px; letter-spacing: -.5px; color: var(--ink); }
+.training-days { display: flex; height: 82px; margin-bottom: 6px; }
+.training-days button { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0; background: none; border: none; font-size: 10px; color: var(--muted); }
+.training-days i { display: block; width: 68%; border-radius: 5px; background: #e5ebe3; }
+.training-days i.trained { background: #488263; }
+.training-days button:is(:hover,:focus) i { background: #a5c964; }
+.training-days span { margin-top: 7px; height: 14px; white-space: nowrap; }
+.training-activity small, .archive-tools span { color: var(--muted); font-size: 12px; }
+.hevy-import span { display: block; margin-top: 5px; }
+@media (max-width: 760px) {
+  .archive-overview { grid-template-columns: minmax(0,1fr); gap: 10px; padding: 16px; }
+  .archive-overview .training-days span { transform: translateX(8px); }
+  .training-days button { min-height: 0; }
+  .session-metrics { gap: 12px; }
+}
+.history-detail, .history-list { scroll-margin-top: 24px; min-width: 0; }
+.workout-info .movement-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.frequent h2 { margin: 0; font-size: 19px; }
+.frequent button { position: relative; display: flex; justify-content: space-between; align-items: center; text-align: left; gap: 12px; width: 100%; color: var(--ink); font-size: 13px; background: transparent; padding: 17px 0 10px; border: none; border-radius: 0; border-bottom: 3px solid var(--soft); }
+.frequent strong { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.frequent i { position: absolute; bottom: -3px; left: 0; height: 3px; border-radius: 3px; background: #6a9c78; }
+.frequent button:hover i { background: var(--ink); }
+@media (min-width: 1050px) { .history-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 1049px) { .history-detail, .history-list { scroll-margin-top: 90px; } }
