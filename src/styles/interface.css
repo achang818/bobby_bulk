@@ -447,3 +447,24 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 .cloud-sync form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .cloud-sync input { flex: 1 1 180px; min-width: 0; padding: 10px; border: 1px solid var(--line); }
 .cloud-sync button { margin-right: 12px; margin-bottom: 4px; }
+
+/* Session-only ordering keeps full-size tap targets on small screens. */
+.logger-order { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.logger-order li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 44px 44px; gap: 6px; align-items: center; padding: 7px 8px 7px 12px; background: #fafbf7; border: 1px solid var(--line); border-radius: 12px; scroll-margin-block: 12px; }
+.logger-order strong { font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.logger-order button { height: 44px; border: 1px solid #d6e4d8; border-radius: 10px; background: #e9f2e6; color: #214b39; font-size: 22px; }
+.logger-order button:disabled { opacity: .35; background: transparent; }
+.logger-order button:active:not(:disabled) { background: #d2f69c; }
+.logger-toolbar .secondary-button, .logged-order, .logger-add { min-height: 44px; }
+
+.logger-set-entry .logged-set { grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding-block: 6px; }
+.logged-set strong { display: block; font-size: 14px; margin-bottom: 3px; }
+.logged-set .text-button, .draft-set .edit-draft { min-height: 44px; min-width: 44px; font-size: 14px; color: var(--accent); font-weight: 650; }
+.draft-set > div { display: flex; align-items: center; margin-left: auto; }
+.edit-logged-set { width: min(360px, 92vw); margin: auto; padding: 22px; border: 0; border-radius: 20px; background: var(--paper); color: var(--ink); }
+.edit-logged-set::backdrop { background: #132d25a6; }
+.edit-logged-set p { margin: 6px 0 20px; color: var(--muted); font-size: 14px; }
+.edit-set-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.edit-set-fields label { min-width: 0; margin: 0; font-size: 13px; }
+.edit-set-fields input { width: 100%; min-width: 0; display: block; margin-top: 6px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; padding: 11px; }
+.edit-set-fields button { min-height: 44px; }

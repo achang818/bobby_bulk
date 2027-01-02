@@ -151,8 +151,18 @@ export function createWorkoutSessionForToday(plan: WorkoutTemplate, recommendati
 }
 
 /** Logging can include extra movements while the starting prescription stays intact. */
+export function sessionSlotOrder(session: WorkoutSession): number[] {
+  const count = (session.plannedExercises?.length ?? 0) + (session.addedExercises?.length ?? 0)
+  const order = new Set((session.exerciseOrder ?? []).filter(i => Number.isInteger(i) && i >= 0 && i < count))
+  // New exercises and slots missing from an older backup append in their original order.
+  for (let i = 0; i < count; i++) order.add(i)
+  return [...order]
+}
+
 export function sessionExercises(session: WorkoutSession): PlannedExercise[] {
-  return (session.exerciseSwaps ?? []).reduce((slots, swap) => slots.map((slot) => slot.exerciseId === swap.fromExerciseId ? swap.to : slot), [...(session.plannedExercises ?? []), ...(session.addedExercises ?? [])])
+  const slots = (session.exerciseSwaps ?? []).reduce((slots, swap) => slots.map((slot) => slot.exerciseId === swap.fromExerciseId ? swap.to : slot), [...(session.plannedExercises ?? []), ...(session.addedExercises ?? [])])
+  if (!session.exerciseOrder) return slots
+  return sessionSlotOrder(session).map((index, order) => ({ ...slots[index], order }))
 }
 
 /** Actual session choices take precedence; an unknown target leaves the input empty. */
@@ -187,6 +197,7 @@ export function normalizeWorkoutSession(value: unknown): WorkoutSession {
     ...(raw.gym ? { gym: structuredClone(raw.gym) } : {}),
     ...(raw.context ? { context: structuredClone(raw.context) } : {}),
     ...(Array.isArray(raw.adaptationNotes) ? { adaptationNotes: raw.adaptationNotes.filter((note) => typeof note === 'string') } : {}),
+    ...(Array.isArray(raw.exerciseOrder) ? { exerciseOrder: raw.exerciseOrder.filter(Number.isInteger) } : {}),
     ...(Array.isArray(raw.exerciseSwaps) ? { exerciseSwaps: structuredClone(raw.exerciseSwaps.filter((swap) => swap?.fromExerciseId && swap.to?.exerciseId)) } : {}),
     ...(Array.isArray(raw.exerciseOmissions) ? { exerciseOmissions: raw.exerciseOmissions.filter((item) => item && typeof item.exerciseId === 'string' && ['voluntary', 'time', 'equipment'].includes(item.reason)).map((item) => ({ ...item })) } : {}),
     ...(Array.isArray(raw.prescriptionChanges) ? { prescriptionChanges: structuredClone(raw.prescriptionChanges) } : {}),
