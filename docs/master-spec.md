@@ -2154,6 +2154,21 @@ The median set count is a ceiling in automatic mode, never a quota. Allocate one
 order before assigning second and later sets. Apply time constraints and calculate
 load guidance using the final prescription. These are planning heuristics.
 
+### First workout and optional setup
+
+With no plans, goals, priorities or training history, Today offers a Full Body
+starter. The default gym supports a knee movement, press, pull, hinge, lateral
+raise and core exercise, each with two working sets. Equipment, exclusions and
+time can shorten the session. The title reflects the remaining movements.
+
+Personalize your workout saves goals, experience, training days, split preference,
+current gym equipment and optional ordered muscle priorities. Automatic selection
+uses full body for 1–3 days, upper/lower for 4, and push/pull/legs for 5–7.
+An explicit choice overrides this default. Completed generated sessions advance
+the chosen rotation by ID. Saved splits retain their own rotation and take
+precedence. Generated sessions avoid combining deadlift variants. Saved plans
+with overlapping deadlifts receive a warning and keep their exercises.
+
 ### Today and the active split
 
 Today follows the first saved split by default. Without an explicit split,

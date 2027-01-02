@@ -1,3 +1,4 @@
+import { deadlift, executionOrder, fitsDay, generatedDay, layouts, sessionTitle, type Day } from './workout-structure'
 import { currentCoachingDate } from './coaching-date'
 import { deriveCoachingPreferences, behavioralBias, calibrateProgressionLoad, type CoachingPreferenceState } from './coaching-preferences'
 import { MINUTES_PER_EXERCISE_TRANSITION, MINUTES_PER_WORKING_SET } from './adaptation'
@@ -33,6 +34,7 @@ export interface RecommendedWorkoutInput {
 export interface RecommendedWorkout {
   authority: Extract<PlanningAuthority, 'recommended'>
   workout: WorkoutTemplate
+  starter?: boolean
   targetMuscles: string[]
   reasons: string[]
   sessionNote?: string
@@ -63,12 +65,17 @@ export function generateRecommendedWorkout(input: RecommendedWorkoutInput): Reco
   return generateFromTrainingState(resolveTrainingInput(input))
 }
 
-type TrainingInput = Omit<RecommendedWorkoutInput, 'history' | 'asOf' | 'trainingState'> & { trainingState: TrainingState; coachingPreferences: CoachingPreferenceState }
+type TrainingInput = Omit<RecommendedWorkoutInput, 'history' | 'asOf' | 'trainingState'> & { day?: Day; starter: boolean; trainingState: TrainingState; coachingPreferences: CoachingPreferenceState }
 
 function resolveTrainingInput(input: RecommendedWorkoutInput): TrainingInput {
   const { history, asOf = input.trainingState?.asOf ?? currentCoachingDate(), trainingState, ...context } = input
   const resolved = resolveTrainingState(input.exercises, history, asOf, input.preferences.weightUnit, resolveMusclePriorities(input.preferences).orderedMuscles, trainingState)
-  return { ...context, trainingState: resolved, coachingPreferences: deriveCoachingPreferences(resolved, input.decisions) }
+  const starter = !input.splitExercises && !input.preferences.setup && !resolved.outcomes.length
+    && !input.preferences.goals.length && !input.preferences.priorities.length
+  const day = starter ? 'Full Body' : input.splitExercises || input.todaysContext.workoutMode === 'freestyle'
+    ? undefined : generatedDay(input.preferences, history, asOf)
+  const exercises = day ? input.exercises.filter(exercise => fitsDay(exercise, day)) : input.exercises
+  return { ...context, exercises, day, starter, trainingState: resolved, coachingPreferences: deriveCoachingPreferences(resolved, input.decisions) }
 }
 
 // Outcomes are chronological and contain only completed, validated sessions.
@@ -153,17 +160,21 @@ function generateFromTrainingState(input: TrainingInput): RecommendedWorkout {
       : `Only ${plannedExercises.length} suitable ${plannedExercises.length === 1 ? 'movement fits' : 'movements fit'} your recent training, equipment, goals, and exercise choices. Extra overlapping work has not been added just to fill the session.`
     : undefined
   const recoveryReasons = resolveMusclePriorities(input.preferences).orderedMuscles.filter((muscle) => !isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle))).map((muscle) => `${muscle} isn't prioritized today because you trained it recently.`)
-  const reasons = uniqueReasons([...recoveryReasons, ...selectionReasons(targets, finalSelection, input), ...finalSelection.flatMap(({ exercise }) => { const evidence = input.coachingPreferences.exercises.find((item) => item.exerciseId === exercise.id); return evidence && evidence.state !== 'neutral' ? [`${exercise.name}: ${evidence.reasons.join(' ')}`] : [] }), ...(sessionNote ? [sessionNote] : [])])
+  const movementReasons = input.starter
+    ? finalSelection.map(({ exercise }) => exercise.name + ' targets ' + exercise.primaryMuscles.join(' and ') + '.')
+    : selectionReasons(targets, finalSelection, input)
+  const reasons = uniqueReasons([...recoveryReasons, ...movementReasons, ...finalSelection.flatMap(({ exercise }) => { const evidence = input.coachingPreferences.exercises.find((item) => item.exerciseId === exercise.id); return evidence && evidence.state !== 'neutral' ? [`${exercise.name}: ${evidence.reasons.join(' ')}`] : [] }), ...(sessionNote ? [sessionNote] : [])])
+  const focus = sessionTitle(finalSelection.map(item => item.exercise))
   const workout: WorkoutTemplate = {
-    id: 'recommended-workout',
-    name: 'Recommended workout',
+    id: input.day && !input.starter ? 'generated:' + input.day : 'recommended-workout',
+    name: input.day ? focus : 'Recommended workout',
     description: reasons.length ? reasons.join(' ') : 'A balanced workout generated from your available context.',
-    focus: targetMuscles.join(' · ') || 'Balanced training',
+    focus,
     planningAuthority: 'recommended',
     plannedExercises,
     exerciseIds: plannedExercises.map((planned) => planned.exerciseId),
   }
-  return { authority: 'recommended', workout, targetMuscles, reasons, volumeNote: budget.volumeNote, ...(sessionNote ? { sessionNote } : {}) }
+  return { authority: 'recommended', starter: input.starter, workout, targetMuscles, reasons, volumeNote: budget.volumeNote, ...(sessionNote ? { sessionNote } : {}) }
 }
 
 /** Replace one preview slot without editing preferences, saved plans, or other slots. */
@@ -185,7 +196,8 @@ function skipFromTrainingState(input: TrainingInput, current: RecommendedWorkout
     constraints: { ...input.todaysContext, excludedExerciseIds: [...skippedIds, ...slots.map((item) => item.exerciseId)], requireSameCategory: true },
   }).find(({ exercise, roleMatch, compatibility }) => roleMatch === 'preserved' && compatibility !== 'weak'
     && (slot.sets <= SETS_PER_MOVEMENT || !exercise.primaryMuscles.some(m => input.sharedMuscles?.some(other => sameMuscle(m, other))))
-    && matchesGoals(exercise, input.preferences)
+    && (!deadlift(exercise) || !others.some(deadlift))
+    && (input.day || matchesGoals(exercise, input.preferences))
     && exercise.primaryMuscles.every((muscle) => isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle)))
     && !others.some((other) => other.type === exercise.type && other.movementPattern === exercise.movementPattern
       && other.primaryAction === exercise.primaryAction && other.primaryMuscles.some((muscle) => exercise.primaryMuscles.some((target) => sameMuscle(muscle, target)))))?.exercise
@@ -204,10 +216,11 @@ function skipFromTrainingState(input: TrainingInput, current: RecommendedWorkout
     const exercise = input.exercises.find((exercise) => exercise.id === item.exerciseId)!
     return `${exercise.name}: ${item.sets} working sets for ${exercise.primaryMuscles.join(', ')}.`
   })
+  const focus = sessionTitle(plannedExercises.map(item => input.exercises.find(e => e.id === item.exerciseId)!))
   return { message, recommendation: { ...current, targetMuscles, reasons, sessionNote,
     prescriptionChanges: [...(current.prescriptionChanges ?? []).map((change) => change.after.some((item) => item.exerciseId === exerciseId) ? { ...change, applied: false } : change), structuredClone({ id: `generated-swap-${exerciseId}`, source: 'generated-substitution' as const,
       unit: input.trainingState.unit, before: [slot], after: replacement ? plannedExercises.filter((item) => item.exerciseId === replacement.id) : [], applied: true, reason: message })],
-    workout: { ...current.workout, plannedExercises, exerciseIds: plannedExercises.map((item) => item.exerciseId), focus: targetMuscles.join(' · ') || 'No suitable exercises', description: reasons.join(' ') },
+    workout: { ...current.workout, plannedExercises, exerciseIds: plannedExercises.map((item) => item.exerciseId), focus, name: input.day ? focus : current.workout.name, description: reasons.join(' ') },
   } }
 }
 
@@ -231,7 +244,7 @@ function chooseMuscleTargets(input: TrainingInput): MuscleTarget[] {
       reason: allocationReason(muscle, source, desiredFrequency, features),
     }]
   })
-  const broader = unique(input.exercises.filter((exercise) => isAvailable(exercise, input.todaysContext, input.preferences) && matchesGoals(exercise, input.preferences))
+  const broader = unique(input.exercises.filter((exercise) => isAvailable(exercise, input.todaysContext, input.preferences) && (input.day || matchesGoals(exercise, input.preferences)))
     .flatMap((exercise) => exercise.primaryMuscles))
     .filter((muscle) => !profile.orderedMuscles.some((priority) => sameMuscle(priority, muscle)))
     .flatMap((muscle): MuscleTarget[] => {
@@ -252,14 +265,67 @@ function allocationReason(muscle: string, source: string, desiredFrequency: numb
   return `${muscle} supports your ${source === 'explicit priority' ? 'stated priorities' : 'goals'} and has ${features.rolling7DaySets} working sets logged this week.${features.historyConfidence === 'limited' ? ' Your direct history is limited, so this is a starting point.' : ''}`
 }
 
+// Start with complementary movement slots. Rank within each slot so that a
+// preferred press can change the press without displacing the entire lower body.
+function structuredSelection(day: Day, targets: MuscleTarget[], input: TrainingInput, limit: number) {
+  const selected: SelectedExercise[] = []
+  const { setup, goals } = input.preferences
+  const strength = goals.includes('Get stronger')
+  const rank = (exercise: Exercise, target: MuscleTarget) => {
+    const features = exerciseTrainingState(input.trainingState, exercise.id)
+    const barbell = exercise.id.startsWith('barbell-')
+    const familiar = features.sessionsPerformed > 0
+    return preferenceRank(classifyPreference(exercise.id, input.preferences)) * 100
+      + (target.emphasis ? 30 - target.rank : 0)
+      + progressionRank(features) * 4 + Number(familiar) * 3
+      + behavioralBias(exercise.id, input.coachingPreferences)
+      + Number(goals.length > 0 && matchesGoals(exercise, input.preferences)) * 2
+      + Number(strength && exercise.goals.includes('Get stronger'))
+      + Number(barbell && setup?.experience === 'experienced')
+      - Number(barbell && setup?.experience === 'new') * 5
+      + Number(setup?.experience === 'new' && exercise.equipment === 'Machine')
+  }
+  const slots = layouts[day]
+  for (const [index, ids] of slots.entries()) {
+    if (selected.length >= limit) break
+    // Leave the last two slots flexible for direct priority work.
+    if (index >= slots.length - 2 && targets.some(t => t.emphasis)) {
+      const priority = chooseNextExercise(targets.filter(t => t.emphasis &&
+        !selected.some(item => item.exercise.primaryMuscles.some(m => sameMuscle(m, t.muscle)))),
+        selected, new Set(selected.map(item => item.exercise.id)), workoutMuscleStimulus(selected), input)
+      if (priority) {
+        selected.push({ ...priority, sets: SETS_PER_MOVEMENT })
+        continue
+      }
+    }
+    const choice = ids.flatMap(id => {
+      const exercise = input.exercises.find(e => e.id === id)
+      if (!exercise || !isAvailable(exercise, input.todaysContext, input.preferences)
+        || selected.some(item => item.exercise.id === id || (deadlift(exercise) && deadlift(item.exercise)))
+        || !exercise.primaryMuscles.every(m => isMuscleOpportunity(muscleTrainingState(input.trainingState, m)))) return []
+      const target = targets.find(t => exercise.primaryMuscles.some(m => sameMuscle(m, t.muscle)))
+      if (!target || isRedundantForTarget(exercise, target, selected)) return []
+      return [{ exercise, target, score: rank(exercise, target) }]
+    }).sort((a, b) => b.score - a.score)[0]
+    if (!choice) continue
+    const { exercise, target } = choice
+    const repRange = exercise.id === 'dumbbell-bench-press' ? { min: 8, max: 12 }
+      : exercise.id === 'db-lateral-raise' ? { min: 10, max: 15 } : exercise.repRange
+    selected.push({ exercise: input.starter ? { ...exercise, repRange } : exercise, target,
+      sets: input.trainingState.outcomes.length ? allocatedSets(choice) : SETS_PER_MOVEMENT })
+  }
+  return selected
+}
+
 /**
  * Greedily adds the exercise with the most useful remaining priority coverage.
  * Historical features remain direct-only; this loop only credits supporting
  * overlap accumulated by exercises selected for today's workout.
  */
 function selectExercises(targets: MuscleTarget[], input: TrainingInput, budget: ReturnType<typeof sessionBudget>): SelectedExercise[] {
-  const selectedIds = new Set<string>()
-  const selected: SelectedExercise[] = []
+  const selected = input.day ? structuredSelection(input.day, targets, input, budget.movements) : []
+  if (input.day && budget.movements <= STARTING_SET_BUDGET / SETS_PER_MOVEMENT) return selected
+  const selectedIds = new Set(selected.map(item => item.exercise.id))
   const emphasis = targets.filter((target) => target.emphasis)
   const coverage = targets.filter((target) => !target.emphasis)
   while (selected.length < budget.movements) {
@@ -305,7 +371,8 @@ const MINIMUM_USEFUL_REMAINING_STIMULUS = 0.5
 
 function chooseNextExercise(targets: MuscleTarget[], selected: SelectedExercise[], selectedIds: Set<string>, stimulus: ReturnType<typeof workoutMuscleStimulus>, input: TrainingInput) {
   const candidates = input.exercises
-    .filter((exercise) => !selectedIds.has(exercise.id) && isAvailable(exercise, input.todaysContext, input.preferences) && matchesGoals(exercise, input.preferences)
+    .filter((exercise) => !selectedIds.has(exercise.id) && isAvailable(exercise, input.todaysContext, input.preferences) && (input.day || matchesGoals(exercise, input.preferences))
+      && (!deadlift(exercise) || !selected.some(item => deadlift(item.exercise)))
       && exercise.primaryMuscles.every((muscle) => isMuscleOpportunity(muscleTrainingState(input.trainingState, muscle))))
     .flatMap((exercise) => targets
       .filter((target) => exercise.primaryMuscles.some((muscle) => sameMuscle(muscle, target.muscle))
@@ -313,7 +380,12 @@ function chooseNextExercise(targets: MuscleTarget[], selected: SelectedExercise[
         && !isRedundantForTarget(exercise, target, selected))
       .map((target) => ({ exercise, target })))
   if (!candidates.length) return undefined
-  return candidates.sort((left, right) => exerciseUtility(right.exercise, right.target, targets, stimulus) - exerciseUtility(left.exercise, left.target, targets, stimulus)
+  const pattern = (exercise: Exercise) => exercise.movementPattern.replace(/^(horizontal|vertical)-/, '')
+  const covered = new Set(selected.map(item => pattern(item.exercise)))
+  const fillsGap = (exercise: Exercise) => !input.splitExercises && !input.day && !targets.some(t => t.emphasis)
+    && ['knee-dominant', 'hip-hinge', 'push', 'pull'].includes(pattern(exercise)) && !covered.has(pattern(exercise))
+  return candidates.sort((left, right) => Number(fillsGap(right.exercise)) - Number(fillsGap(left.exercise))
+    || exerciseUtility(right.exercise, right.target, targets, stimulus) - exerciseUtility(left.exercise, left.target, targets, stimulus)
     || exerciseSelectionOrder(left.exercise, right.exercise, input)
     || left.target.rank - right.target.rank)[0]
 }
@@ -376,7 +448,7 @@ function progressionRank(features: ExerciseFeatures) {
 
 function fitToTime(selected: SelectedExercise[], availableMinutes: number | undefined) {
   const planned = selected.slice()
-    .sort((left, right) => Number(right.exercise.type === 'compound') - Number(left.exercise.type === 'compound') || left.target.rank - right.target.rank || left.exercise.name.localeCompare(right.exercise.name))
+    .sort((left, right) => executionOrder(left.exercise) - executionOrder(right.exercise) || left.target.rank - right.target.rank)
     .map((item, order) => ({
       ...createPlannedExercise(item.exercise.id, order, item.exercise),
       sets: item.sets,

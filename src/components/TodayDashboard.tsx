@@ -8,6 +8,7 @@ import { evaluateWorkout } from "../domain/workout-evaluator";
 import type { Gym, TodaysContext, UserPreferences, Workout, WorkoutTemplate } from "../domain/models";
 
 type Props = {
+    starter?: boolean;
     following: boolean;
     controls: ReactNode;
     summary: string;
@@ -35,8 +36,9 @@ type Props = {
     children?: ReactNode;
 };
 
-export function TodayDashboard({ following, controls, summary, asOf, plan, reasons, sessionNote, volumeNote, workouts, preferences, gyms, context, inProgress, loggedSets, workload, onContextChange, onSaveGym, exerciseChoiceMessage, hasExerciseChoices, onSkipExercise, onResetExerciseChoices, onStart, onPlans, onHistory, children }: Props) {
+export function TodayDashboard({ starter, following, controls, summary, asOf, plan, reasons, sessionNote, volumeNote, workouts, preferences, gyms, context, inProgress, loggedSets, workload, onContextChange, onSaveGym, exerciseChoiceMessage, hasExerciseChoices, onSkipExercise, onResetExerciseChoices, onStart, onPlans, onHistory, children }: Props) {
     const planned = plan.plannedExercises ?? [];
+    const muscles = [...new Set(planned.flatMap(item => exercises.find(e => e.id === item.exerciseId)?.primaryMuscles ?? []))];
     const totalSets = planned.reduce((total, exercise) => total + exercise.sets, 0);
     const recent = [...workouts].sort((a, b) => b.date.localeCompare(a.date) || (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
     const lastWorkout = recent[0];
@@ -55,10 +57,12 @@ export function TodayDashboard({ following, controls, summary, asOf, plan, reaso
                 {!inProgress && controls}
                 <section className="session-card">
                     <div className="session-hero">
-                        <div className="session-hero-top"><span className="session-badge">{inProgress ? "WORKOUT IN PROGRESS" : following ? "FOLLOWING YOUR SPLIT" : "BUILT FOR YOU"}</span><span className="session-spark" aria-hidden="true">✳</span></div>
+                        <div className="session-hero-top"><span className="session-badge">{inProgress ? "WORKOUT IN PROGRESS" : following ? "FOLLOWING YOUR SPLIT" : starter ? "STARTER WORKOUT" : "BUILT FOR YOU"}</span>
+                            <svg className="session-spark" aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path fill="currentColor" d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></svg></div>
 
                         <h2>{plan.focus.replaceAll("Â·", "·").replaceAll(" · ", ", ") || "Balanced training"}</h2>
                         <p>{inProgress ? "Pick up where you left off. Your logged sets are saved." : summary}</p>
+                        {!following && !inProgress && muscles.length > 0 && <span className="session-muscles">{muscles.join(" · ")}</span>}
                         <div className="session-metrics"><span><strong>~{health.estimatedMinutes}</strong> min</span><span><strong>{planned.length}</strong> exercises</span><span><strong>{totalSets}</strong> planned sets</span>{inProgress && <span><strong>{loggedSets}</strong> logged</span>}</div>
                         <div className="session-hero-actions"><button className="primary-button" disabled={!inProgress && !planned.length} onClick={onStart}>{startLabel}<span aria-hidden="true"> →</span></button><button className="hero-secondary" onClick={onPlans}>Browse my plans</button></div>
                     </div>
