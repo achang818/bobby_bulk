@@ -2181,3 +2181,24 @@ of at least 0.60 and a lead of 0.15 with more matched points than the runner-up.
 These thresholds are heuristics. A title alone never advances the split.
 History lets the user assign a day or exclude the session without changing
 its original routine ID, exercise IDs or progression data.
+
+### Private sync on the deployed site
+
+The hosted app supports optional Supabase email and password sign-in from History.
+Create a confirmed app user in Supabase Authentication → Users. Use a separate
+app password. The dashboard login is independent. The client contains only
+the publishable key. The SQL migration grants access to each user's own row.
+
+1. Open the deployed site on the device with the complete log. If your history
+   is in the development app, restore a private backup on the hosted site first.
+2. Sign in under History → Private sync. Choose Use this device to initialize
+   the cloud copy. Wait for the sync confirmation.
+3. Open the installed app on your other device and sign in to the same account.
+   Choose Use cloud copy to restore from the first device.
+
+Finished workouts, plans, rotation and preferences sync as a single snapshot.
+Active sessions remain local. Changes are checked after edits, on reconnect,
+when returning to the app, and once per minute while visible. Downloading a new
+copy reloads the app. Both devices changing independently requires an explicit
+choice of copy. Export both backups first because this does not merge edits.
+Signing out keeps the local copy. Use a private browser profile and one open tab.

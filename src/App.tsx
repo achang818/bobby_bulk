@@ -1,3 +1,4 @@
+import { CloudSync } from './components/CloudSync'
 import { DeviceBackup } from './components/DeviceBackup'
 import { HevyImport, TrainingActivity } from './components/TrainingActivity'
 import { movementName } from './domain/hevy'
@@ -97,6 +98,7 @@ function App() {
     useEffect(() => {
         if (!localFileReady)
             return;
+        window.dispatchEvent(new Event("bobby-data-change"));
         void saveLocalFileSnapshot().catch(() => {
             // Keep the app offline-first when the local development server is unavailable.
         });
@@ -349,6 +351,7 @@ function App() {
         <div className="profile-chip"><span>Weight unit</span><div className="unit-toggle" role="group" aria-label="Weight unit">{(["lb", "kg"] as const).map((unit) => <button key={unit} aria-pressed={preferences.weightUnit === unit} className={preferences.weightUnit === unit ? "selected" : ""} onClick={() => setPreferences(savePreferences({ ...preferences, weightUnit: unit }))}>{unit}</button>)}</div></div></div>
       </header>
       <main id="top" tabIndex={-1}>
+        {localFileReady && import.meta.env.PROD && location.protocol !== "file:" && <CloudSync visible={view === "history"}/>}
         {startNotice && <p className="session-size-note" role="alert">{startNotice}</p>}
         {activeSession && !showLogger && <div className="resume-banner"><span><strong>Workout in progress</strong><small>{sessionSets.length} {sessionSets.length === 1 ? "set" : "sets"} logged · saved on this device</small></span><button className="secondary-button" onClick={() => setShowLogger(true)}>Resume workout →</button></div>}
         {view === "today" && <TodayDashboard plan={previewPlan} following={following} summary={daySummary}
