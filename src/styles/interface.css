@@ -441,3 +441,9 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 @media (max-width: 760px) {
   input:not([type=checkbox]), select, textarea { font-size: 16px !important; }
 }
+
+.cloud-sync { margin-bottom: 18px; font-size: 14px; overflow-wrap: anywhere; }
+.cloud-sync summary { cursor: pointer; font-weight: 700; }
+.cloud-sync form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.cloud-sync input { flex: 1 1 180px; min-width: 0; padding: 10px; border: 1px solid var(--line); }
+.cloud-sync button { margin-right: 12px; margin-bottom: 4px; }
