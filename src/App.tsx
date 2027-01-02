@@ -4,6 +4,7 @@ import { HevyImport, TrainingActivity } from './components/TrainingActivity'
 import { movementName } from './domain/hevy'
 import type { importHistory } from './domain/storage'
 import { ExercisePicker } from './components/ExercisePicker'
+import { EditLoggedSet } from './components/EditLoggedSet'
 import { LoggerExercises } from './components/LoggerExercises'
 import { addSessionExercise, reorderSession, switchSessionExercise, validSessionDate } from './domain/session-editing'
 import { findExerciseCandidates } from './domain/exercise-intelligence'
@@ -53,6 +54,7 @@ function App() {
     const [picker, setPicker] = useState<{ mode: 'add' | 'switch'; fromId?: string }>();
     const [confirmCancel, setConfirmCancel] = useState(false);
     const [activeSession, setActiveSession] = useState<WorkoutSession | null>(() => loadActiveWorkoutSession());
+    const [editingSetId, setEditingSetId] = useState<string>();
     const [setInputOverrides, setSetInputOverrides] = useState<Record<string, SetInput>>({});
     const [showLogger, setShowLogger] = useState(() => Boolean(loadActiveWorkoutSession()));
     const [recommendationDecisions, setRecommendationDecisions] = useState<RecommendationDecision[]>(() => loadRecommendationDecisions());
@@ -209,6 +211,25 @@ function App() {
     const workoutExerciseIds = useMemo(() => activeSession ? sessionExercises(activeSession).map((exercise) => exercise.exerciseId) : planExerciseIds(resolvedPlan), [activeSession, resolvedPlan]);
     const sessionPlannedExercises = useMemo(() => resolvedPlan.plannedExercises ?? [], [resolvedPlan]);
     const sessionSets = activeSession?.sets ?? [];
+    const editingSet = sessionSets.find(set => set.id === editingSetId);
+    function setLabel(set: LoggedSet) {
+        const name = exercises.find(item => item.id === set.exerciseId)?.name ?? set.exerciseId;
+        const index = sessionSets.filter(item => item.exerciseId === set.exerciseId).findIndex(item => item.id === set.id);
+        return name + " · Set " + (index + 1);
+    }
+    function saveEditedSet(edited: LoggedSet) {
+        if (!editingSet) return;
+        updateSessionSets(sets => sets.map(set => set.id === edited.id ? edited : set));
+        const id = edited.exerciseId;
+        const draft = setInputOverrides[id];
+        // Carry corrections into the next set without replacing a separately typed draft.
+        if (!draft || sessionSets.filter(set => set.exerciseId === id).at(-1)?.id !== edited.id) return;
+        const next = { ...draft };
+        for (const field of ['weight', 'reps', 'rir', 'rpe'] as const) {
+            if (draft[field] === String(editingSet[field] ?? '')) next[field] = String(edited[field] ?? '');
+        }
+        setSetInputOverrides(current => ({ ...current, [id]: next }));
+    }
     const sessionUnit = activeSession?.unit ?? preferences.weightUnit;
     const loggerSetTargets = useMemo(() => new Map((activeSession ? sessionExercises(activeSession) : sessionPlannedExercises).map((item) => [item.exerciseId, item.sets])), [activeSession, sessionPlannedExercises]);
     const initialSetInput = useMemo<SetInput>(() => {
@@ -400,7 +421,12 @@ function App() {
                         {activeSession && plannedExercise?.setType === 'working' && !loggedSets.some((set) => set.setType === 'working') && <label>Skipping this movement? (optional)<select aria-label={`Skip reason for ${exercise.name}`} value={activeSession.exerciseOmissions?.find((item) => item.exerciseId === id)?.reason ?? ''} onChange={(event) => { const reason = event.target.value as 'voluntary' | 'time' | 'equipment' | ''; setActiveSession((current) => current ? { ...current, exerciseOmissions: [...(current.exerciseOmissions ?? []).filter((item) => item.exerciseId !== id), ...(reason ? [{ exerciseId: id, reason }] : [])] } : current) }}><option value="">No reason recorded</option><option value="voluntary">I choose not to do this movement</option><option value="time">Not enough time</option><option value="equipment">Equipment unavailable</option></select></label>}
                         <button type="button" className="text-button switch-exercise" onClick={() => setPicker({ mode: 'switch', fromId: id })}>Switch exercise &rarr;</button>
                         {picker?.mode === 'switch' && picker.fromId === id && <ExercisePicker key={id} mode="switch" choices={pickerChoices} alternatives={alternatives} onPick={chooseExercise} onClose={() => { setPicker(undefined); window.setTimeout(() => loggerRef.current?.querySelector<HTMLElement>(".logger-exercise.active .switch-exercise")?.focus(), 0); }} />}
-                        {loggedSets.map((set, setIndex) => <div className="logged-set" key={set.id}><span>Set {setIndex + 1}</span><strong>{set.weight} {sessionUnit} × {set.reps}</strong><span>RIR {set.rir ?? "-"} · RPE {set.rpe ?? "-"}</span></div>)}
+                        {loggedSets.map((set, setIndex) => <div className="logged-set" key={set.id}>
+                            <span>Set {setIndex + 1}</span>
+                            <div><strong>{set.weight} {sessionUnit} × {set.reps}</strong>
+                                <span>RIR {set.rir ?? "-"} · RPE {set.rpe ?? "-"}</span></div>
+                            <button className="text-button" type="button" aria-label={"Edit " + setLabel(set)} onClick={() => setEditingSetId(set.id)}>Edit</button>
+                        </div>)}
                         <div className="input-row effort-input-row">
                             <label>Weight ({sessionUnit})<input inputMode="decimal" placeholder="Choose weight" value={setInput.weight} onChange={(event) => updateSetInput({ weight: event.target.value })}/></label>
                             <label>Reps<input inputMode="numeric" value={setInput.reps} onChange={(event) => updateSetInput({ reps: event.target.value })}/></label>
@@ -416,7 +442,20 @@ function App() {
                 ? <ExercisePicker mode="add" choices={pickerChoices} alternatives={alternatives} onPick={chooseExercise} onClose={() => setPicker(undefined)} />
                 : <button type="button" className="secondary-button full logger-add" onClick={() => setPicker({ mode: 'add' })}>+ Add exercise</button>}
             </LoggerExercises>
-            <div className="draft-list">              {sessionSets.length === 0 ? (<p className="empty-state">                  Log sets as you move through the plan.                </p>) : (sessionSets.map((set) => (<div className="draft-set" key={set.id}>                    <span>                      {exercises.find((exercise) => exercise.id === set.exerciseId)?.name}{" "}                      · Set {sessionSets.filter((item) => item.exerciseId === set.exerciseId).findIndex((item) => item.id === set.id) + 1}                    </span>                    <strong>                      {set.weight} {sessionUnit} × {set.reps}                    </strong>                    <button onClick={() => updateSessionSets((current) => current.filter((item) => item.id !== set.id))}>                      Remove                    </button>                  </div>)))}            </div>            <button className="primary-button full" disabled={sessionSets.length === 0} onClick={finishWorkout}>              Finish workout            </button>            {confirmCancel ? <div className="cancel-confirmation" role="alert"><strong>Discard this workout?</strong><p>Your {sessionSets.length} logged sets will be discarded.</p><button type="button" className="secondary-button" onClick={() => setConfirmCancel(false)}>Keep logging</button><button type="button" className="danger-button" onClick={cancelWorkout}>Discard workout</button></div> : <button type="button" className="text-button cancel-workout" onClick={() => sessionSets.length ? setConfirmCancel(true) : cancelWorkout()}>Cancel workout</button>}
+            <div className="draft-list">
+                {sessionSets.length === 0 ? <p className="empty-state">Log sets as you move through the plan.</p>
+                : sessionSets.map(set => <div className="draft-set" key={set.id}>
+                    <span>{setLabel(set)}</span>
+                    <strong>{set.weight} {sessionUnit} × {set.reps}</strong>
+                    <div>
+                        <button type="button" className="edit-draft" aria-label={"Edit logged " + setLabel(set)} onClick={() => setEditingSetId(set.id)}>Edit</button>
+                        <button type="button" onClick={() => updateSessionSets(sets => sets.filter(item => item.id !== set.id))}>Remove</button>
+                    </div>
+                </div>)}
+            </div>
+            {editingSet && <EditLoggedSet set={editingSet} label={setLabel(editingSet)} unit={sessionUnit}
+                onSave={saveEditedSet} onClose={() => setEditingSetId(undefined)}/>}
+            <button className="primary-button full" disabled={sessionSets.length === 0} onClick={finishWorkout}>              Finish workout            </button>            {confirmCancel ? <div className="cancel-confirmation" role="alert"><strong>Discard this workout?</strong><p>Your {sessionSets.length} logged sets will be discarded.</p><button type="button" className="secondary-button" onClick={() => setConfirmCancel(false)}>Keep logging</button><button type="button" className="danger-button" onClick={cancelWorkout}>Discard workout</button></div> : <button type="button" className="text-button cancel-workout" onClick={() => sessionSets.length ? setConfirmCancel(true) : cancelWorkout()}>Cancel workout</button>}
             <p className="timing-note">              Your sets are saved as you go. Close this window to pause and resume later.            </p>          </section>        </div>)}    </div>);
 }
 function RecommendationRow({ recommendation, unit = "lb", decision, onDecision, }: {

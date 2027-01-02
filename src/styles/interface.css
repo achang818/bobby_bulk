@@ -456,3 +456,15 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 .logger-order button:disabled { opacity: .35; background: transparent; }
 .logger-order button:active:not(:disabled) { background: #d2f69c; }
 .logger-toolbar .secondary-button, .logged-order, .logger-add { min-height: 44px; }
+
+.logger-set-entry .logged-set { grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding-block: 6px; }
+.logged-set strong { display: block; font-size: 14px; margin-bottom: 3px; }
+.logged-set .text-button, .draft-set .edit-draft { min-height: 44px; min-width: 44px; font-size: 14px; color: var(--accent); font-weight: 650; }
+.draft-set > div { display: flex; align-items: center; margin-left: auto; }
+.edit-logged-set { width: min(360px, 92vw); margin: auto; padding: 22px; border: 0; border-radius: 20px; background: var(--paper); color: var(--ink); }
+.edit-logged-set::backdrop { background: #132d25a6; }
+.edit-logged-set p { margin: 6px 0 20px; color: var(--muted); font-size: 14px; }
+.edit-set-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.edit-set-fields label { min-width: 0; margin: 0; font-size: 13px; }
+.edit-set-fields input { width: 100%; min-width: 0; display: block; margin-top: 6px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; padding: 11px; }
+.edit-set-fields button { min-height: 44px; }
