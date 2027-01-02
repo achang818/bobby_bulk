@@ -2172,3 +2172,12 @@ The next day follows the latest completed, nonempty session linked to a day
 by ID. Recommended sessions use a separate linked ID to keep plan decisions
 independent. Imported Hevy routine IDs are respected when supplied. Drafts,
 cancellations and independent sessions do not advance the rotation.
+
+Hevy imports with no routine link, including previously saved imports, can
+advance the rotation by exercise overlap. Match distinct working movements
+one-to-one, scoring exact IDs at 1 and equivalent movement patterns, primary
+actions and primary muscles at 0.75. Require two points, a weighted Dice score
+of at least 0.60 and a lead of 0.15 with more matched points than the runner-up.
+These thresholds are heuristics. A title alone never advances the split.
+History lets the user assign a day or exclude the session without changing
+its original routine ID, exercise IDs or progression data.

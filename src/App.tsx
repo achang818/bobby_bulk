@@ -28,7 +28,7 @@ import { affectedExerciseIds, decisionForRecommendation } from "./domain/session
 import { applyAcceptedRecommendation } from "./domain/plan-actions";
 import { recommendationsForSession, captureSessionGym, completeWorkoutSession, createPlannedExercise, createWorkoutSession, createWorkoutSessionForToday, planExerciseIds, plannedExercisesFor, resolveWorkoutForToday, sessionExercises, sessionLoadInput } from "./domain/workout-session";
 import { SplitControls } from "./components/SplitControls";
-import { resolveRotation, rotationId, splitDay, splitFocus } from "./domain/split-day";
+import { matchedDay, resolveRotation, rotationId, splitDay, splitFocus } from "./domain/split-day";
 import { saveGyms, loadSplits, saveSplit } from "./domain/storage";
 import { convertWeight, displayWeight, effectiveLoad } from "./domain/units";
 import type { TrainingState, LoggedSet, Recommendation, TrainingGoal, UserPreferences, WeightUnit, Workout, WorkoutSession, WorkoutTemplate, Gym, RecommendationDecision, TodaysContext, Split, } from "./domain/models";
@@ -354,7 +354,10 @@ function App() {
             controls={<SplitControls plans={plans} rotation={rotation} selection={selection} context={gymContext} onChange={updateTodaysContext} onOrder={changeRotation}/>}
             reasons={following ? splitChanges : recommendedPreview.reasons} sessionNote={following ? splitChanges[0] : [recoveryNote, recommendedPreview.sessionNote].filter(Boolean).join(" ")} volumeNote={recommendedPreview.volumeNote} workouts={workoutsInCurrentUnit} preferences={preferences} gyms={gyms} context={gymContext} inProgress={Boolean(activeSession)} loggedSets={sessionSets.length} asOf={trainingState.asOf} workload={trainingState.workload} onContextChange={updateTodaysContext} onSaveGym={updateGym} exerciseChoiceMessage={previewChanges.message} hasExerciseChoices={skippedIds.length > 0} onResetExerciseChoices={() => setExerciseChoices(undefined)} onSkipExercise={(id) => setExerciseChoices((current) => ({ base: basePreview, skippedIds: [...(current?.base === basePreview ? current.skippedIds : []), id] }))} onStart={startRecommendedWorkout} onPlans={() => setView("plans")} onHistory={() => setView("history")}>
             {following && !activeSession && activePlanExerciseIds.length > 0 && <details className="saved-plan-suggestions mini-panel"><summary>Suggestions for {activePlan.name}</summary><p className="brief-note">Equipment and time adjustments apply to today's session. Other accepted changes update your saved plan. Start the preview above to follow this plan.</p>{planRecommendations.filter((item) => item.type !== "KEEP").map((item) => <RecommendationRow key={item.id} recommendation={item} unit={preferences.weightUnit} decision={decisionForRecommendation(item, recommendationDecisions, activePlan.id, preferences.weightUnit)?.decision} onDecision={handleRecommendationDecision} />)}{planRecommendations.every((item) => item.type === "KEEP") && <p className="brief-note">No changes suggested. Keep following your plan.</p>}</details>}
-        </TodayDashboard>}        {view === "history" && (<HistoryView onImport={localFileReady ? (data) => {
+        </TodayDashboard>}        {view === "history" && (<HistoryView rotation={rotation} onImport={localFileReady ? (data) => {
+            const imported = splitDay(resolveRotation(data.plans, savedSplit), data.workouts, previewDate, gymContext);
+            if (gymContext.splitDayId && imported.last && !workouts.some(w => w.id === imported.last?.id))
+                updateTodaysContext({ ...gymContext, splitDayId: undefined });
             setWorkouts(data.workouts);
             setPlans(data.plans);
             if (!activeSession && !plans.length && data.plans.length) setActivePlan(data.plans[0]);
@@ -492,17 +495,19 @@ function GoalsView({ preferences, onSave, }: {
             </section>
         </>);
 }
-function HistoryView({ onImport, trainingState, workouts, unit, onUpdate, onDelete, initialWorkoutId, }: {
+function HistoryView({ rotation, onImport, trainingState, workouts, unit, onUpdate, onDelete, initialWorkoutId, }: {
         trainingState: TrainingState;
     workouts: Workout[];
         unit: WeightUnit;
         onUpdate?: (workout: Workout) => void;
         onDelete: (workoutId: string) => void;
         initialWorkoutId?: string;
+        rotation: WorkoutTemplate[];
         onImport?: (data: ReturnType<typeof importHistory>) => void;
 }) {
         const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(initialWorkoutId ?? null);
         const [editingSets, setEditingSets] = useState<LoggedSet[]>(() => workouts.find((workout) => workout.id === initialWorkoutId)?.sets.map((set) => ({ ...set })) ?? []);
+        const [rotationChoice, setRotationChoice] = useState(() => workouts.find(w => w.id === initialWorkoutId)?.rotationPlanId);
         const [editingDate, setEditingDate] = useState(() => workouts.find((workout) => workout.id === initialWorkoutId)?.date ?? "");
         const [newExerciseId, setNewExerciseId] = useState(exercises[0].id);
         const [newWeight, setNewWeight] = useState("");
@@ -528,12 +533,13 @@ function HistoryView({ onImport, trainingState, workouts, unit, onUpdate, onDele
         function selectWorkout(workout: Workout) {
                 setSelectedWorkoutId(workout.id);
                 requestAnimationFrame(() => detail.current?.scrollIntoView({ block: "start" }));
+                setRotationChoice(workout.rotationPlanId);
                 setEditingDate(workout.date);
                 setEditingSets(workout.sets.map((set) => ({ ...set })));
         }
         function saveEdits() {
                 if (!selectedWorkout || !validSessionDate(editingDate, trainingState.asOf)) return;
-            const updated = { ...selectedWorkout, date: editingDate, sets: editingSets };
+            const updated = { ...selectedWorkout, rotationPlanId: rotationChoice, date: editingDate, sets: editingSets };
             if (onUpdate) onUpdate(updated);
             else {
                 updateWorkout(updated);
@@ -584,6 +590,14 @@ function HistoryView({ onImport, trainingState, workouts, unit, onUpdate, onDele
                     {selectedWorkout ? <>
                         <div className="section-heading"><div><p className="eyebrow">{formatDate(selectedWorkout.date)}</p><h2>{selectedWorkout.title}</h2></div><span className="muted">{editingSets.length} sets</span></div>
                         <button className="text-button" onClick={() => { setSelectedWorkoutId(null); document.querySelector(".history-list")?.scrollIntoView(); }}>← Back to sessions</button>
+                        {selectedWorkout.id.startsWith("hevy-") && rotation.length > 0 && <label className="context-select">Count toward split
+                            <select value={rotationChoice === undefined ? "auto" : rotationChoice ?? "skip"}
+                                onChange={event => setRotationChoice(event.target.value === "auto" ? undefined : event.target.value === "skip" ? null : event.target.value)}>
+                                <option value="auto">Automatic · {matchedDay(rotation, { ...selectedWorkout, sets: editingSets, rotationPlanId: undefined })?.name ?? "No clear match"}</option>
+                                {rotation.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                                <option value="skip">Exclude from rotation</option>
+                            </select>
+                        </label>}
                         {selectedWorkout.notes && <p>{selectedWorkout.notes}</p>}<label className="session-date">Session date<input aria-label="Session date" type="date" max={trainingState.asOf} value={editingDate} onChange={(event) => setEditingDate(event.target.value)} /></label>
                         {plannedComparison.length > 0 && <div className="history-plan-comparison">{plannedComparison.map((item) => <span key={item.exerciseId}>{movementName(item.exerciseId)}: {item.completedWorkingSets}{item.plannedSets === undefined ? " working sets · additional movement" : `/${item.plannedSets} working sets`}{item.demonstratedWorkingLoad === undefined ? "" : ` · demonstrated load ${displayWeight(item.demonstratedWorkingLoad, selectedWorkout.unit, unit)} ${unit}`}</span>)}</div>}
                         <div className="history-set-list">{editingSets.map((set, index) => <div className="history-set-row" key={set.id}><span>{movementName(set.exerciseId)}<small>Set {index + 1} · {set.setType}{set.loadType && set.loadType !== "external" ? " · " + set.loadType : ""}</small>{set.notes && <small>{set.notes}</small>}</span>{!set.reps && set.setDurationSeconds ? <strong>{set.setDurationSeconds}s</strong> : <><input aria-label="Weight" type="number" readOnly={Boolean(set.loadType && set.loadType !== "external")} value={displayedWeight(set, selectedWorkout)} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, weight: convertWeight(Number(event.target.value), unit, selectedWorkout.unit ?? unit) } : item))} /><input aria-label="Reps" type="number" value={set.reps} onChange={(event) => setEditingSets((current) => current.map((item) => item.id === set.id ? { ...item, reps: Number(event.target.value) } : item))} /><span>{unit}</span></>}</div>)}</div>

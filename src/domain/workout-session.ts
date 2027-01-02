@@ -175,6 +175,7 @@ export function normalizeWorkoutSession(value: unknown): WorkoutSession {
   const date = raw.date ?? ''
   return {
     id: raw.id ?? crypto.randomUUID(),
+    ...(raw.rotationPlanId === null || typeof raw.rotationPlanId === 'string' ? { rotationPlanId: raw.rotationPlanId } : {}),
     workoutId: raw.workoutId ?? `legacy-${raw.id ?? 'workout'}`,
     date,
     title: raw.title ?? 'Workout',
