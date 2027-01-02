@@ -168,6 +168,8 @@ export interface WorkoutSession {
   plannedExercises?: PlannedExercise[]
   /** Movements added during logging; they do not rewrite the original prescription. */
   addedExercises?: PlannedExercise[]
+  /** Display order indexes the original slots followed by additions, independent of substitutions. */
+  exerciseOrder?: number[]
   /** Explicit logger substitutions; the starting prescription remains intact. */
   exerciseSwaps?: { fromExerciseId: string; to: PlannedExercise }[]
   sets: LoggedSet[]

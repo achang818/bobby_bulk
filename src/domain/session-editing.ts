@@ -2,7 +2,7 @@ import { recommendExerciseLoadFromState } from './load-recommendation'
 import { exerciseTrainingState } from './training-state'
 import { calibrateProgressionLoad, deriveCoachingPreferences } from './coaching-preferences'
 import type { Exercise, WorkoutSession, TrainingState, RecommendationDecision, PlannedExercise } from './models'
-import { createPlannedExercise, sessionExercises } from './workout-session'
+import { createPlannedExercise, sessionExercises, sessionSlotOrder } from './workout-session'
 
 export function addSessionExercise(session: WorkoutSession, exercise: Exercise): WorkoutSession {
   if ([...(session.plannedExercises ?? []), ...(session.addedExercises ?? []), ...sessionExercises(session)].some((slot) => slot.exerciseId === exercise.id)) return session
@@ -24,4 +24,24 @@ export function switchSessionExercise(session: WorkoutSession, fromId: string, e
 
 export function validSessionDate(date: string, today: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date && date <= today
+}
+
+export type OrderChange = { index: number; step: -1 | 1 } | 'logged'
+
+export function reorderSession(session: WorkoutSession, change: OrderChange): WorkoutSession {
+  const order = sessionSlotOrder(session)
+  if (change === 'logged') {
+    const firstSet = new Map<string, number>()
+    session.sets.forEach(({ exerciseId }, index) => {
+      if (!firstSet.has(exerciseId)) firstSet.set(exerciseId, index)
+    })
+    const ranks = sessionExercises(session).map(slot => firstSet.get(slot.exerciseId) ?? session.sets.length)
+    const sorted = order.map((slot, i) => ({ slot, rank: ranks[i] })).sort((a, b) => a.rank - b.rank)
+    return { ...session, exerciseOrder: sorted.map(item => item.slot) }
+  }
+  const { index, step } = change
+  const next = index + step
+  if (order[index] === undefined || order[next] === undefined) return session
+  order.splice(next, 0, ...order.splice(index, 1))
+  return { ...session, exerciseOrder: order }
 }
