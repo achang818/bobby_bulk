@@ -432,3 +432,12 @@ summary.logger-exercise-heading::-webkit-details-marker, summary.exercise-row-tr
 .split-controls summary { margin-top: 10px; color: var(--accent); font-size: 13px; font-weight: 700; padding: 6px 0; }
 .rotation-item { min-height: 44px; justify-content: space-between; border-top: 1px solid var(--line); }
 @media (max-width: 480px) { .split-controls { padding: 10px; } .split-modes button { font-size: 11px; } }
+
+.device-backup { font-size: 13px; line-height: 1.5; }
+.device-backup summary { padding: 8px 0; color: var(--accent); font-weight: 700; }
+.device-backup .secondary-button { display: inline-flex; align-items: center; cursor: pointer; margin: 0 6px 6px 0; }
+.device-backup label:focus-within { outline: 2px solid var(--accent); }
+.device-backup span { display: block; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  input:not([type=checkbox]), select, textarea { font-size: 16px !important; }
+}

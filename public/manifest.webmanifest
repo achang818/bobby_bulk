@@ -1,0 +1,14 @@
+{
+  "name": "Bobby Bulk",
+  "short_name": "Bobby Bulk",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#244c3c",
+  "background_color": "#f6f7f3",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
