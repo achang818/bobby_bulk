@@ -1,3 +1,4 @@
+import { DeviceBackup } from './components/DeviceBackup'
 import { HevyImport, TrainingActivity } from './components/TrainingActivity'
 import { movementName } from './domain/hevy'
 import type { importHistory } from './domain/storage'
@@ -572,7 +573,7 @@ function HistoryView({ rotation, onImport, trainingState, workouts, unit, onUpda
                 <div className="archive-tools">
                     <input type="search" placeholder="Exercise, session or date" aria-label="Search history" value={search} onChange={e => { setSearch(e.target.value); setVisibleWorkoutCount(20); }}/>
                     <span>{allWorkouts.length} matching sessions</span>
-                    {onImport && <HevyImport onImport={onImport}/>}
+                    {onImport && <><HevyImport onImport={onImport}/><DeviceBackup/></>}
                 </div>
             </section>
             {sessionAnalysis && <WorkoutSummary analysis={sessionAnalysis} justCompleted={selectedWorkoutId === initialWorkoutId} />}
