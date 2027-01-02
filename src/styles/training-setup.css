@@ -1,0 +1,14 @@
+.training-setup { background: white; border: 1px solid #dae3d9; border-radius: 16px; min-width: 0; }
+.training-setup .setup-toggle { border: 0; border-radius: inherit; display: flex; align-items: center; justify-content: space-between; width: 100%; color: #24563f; background: transparent; padding: 12px 18px; font-size: 15px; font-weight: 650; }
+.setup-toggle span { font-size: 21px; }
+.training-setup form { padding: 0 16px 18px; display: grid; gap: 16px; font-size: 14px; }
+.training-setup fieldset { padding: 0; margin: 0; border: none; min-width: 0; }
+.training-setup legend, .training-setup label, .training-setup summary { font-weight: 600; color: #264738; }
+.training-setup legend { margin-bottom: 5px; }
+.training-setup [aria-pressed] { padding: 10px 12px; margin: 3px 5px 3px 0; border: 1px solid #dbe2da; border-radius: 12px; background: white; color: #37483e; font-size: 14px; }
+.training-setup [aria-pressed=true] { color: white; background: #286147; border-color: #286147; }
+.training-setup details fieldset { margin-top: 12px; }
+.training-setup select { width: 100%; margin-top: 6px; font-size: 16px; padding: 9px; background: #f6f8f4; border: 1px solid #dae3d9; border-radius: 10px; color: #264738; }
+.training-setup small { margin-top: -10px; color: #486553; font-size: 13px; }
+.setup-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.session-hero .session-muscles { display: block; margin-top: 8px; color: #d2f69c; font-size: 13px; line-height: 1.5; }

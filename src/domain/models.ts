@@ -198,6 +198,7 @@ export type TrainingGoal = 'Build muscle' | 'Get stronger' | 'Improve athletic p
 export type WeightUnit = 'kg' | 'lb'
 
 export interface UserPreferences {
+  setup?: { experience: 'new' | 'regular' | 'experienced'; days: number; split: 'auto' | 'full' | 'upper-lower' | 'push-pull-legs' }
   weightUnit: WeightUnit
   goals: TrainingGoal[]
   priorities: string[]

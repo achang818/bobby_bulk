@@ -1,3 +1,4 @@
+import { deadlift } from './workout-structure'
 import { estimateTypicalDuration } from './adaptation'
 import { hasHypertrophyGoal, resolveMusclePriorities } from './muscle-priorities'
 import { plannedExercisesFor } from './workout-session'
@@ -70,6 +71,9 @@ function evaluateMuscleDistribution(sets: Record<string, number>): WorkoutFindin
 
 function evaluateRedundancy(slots: { exercise: Exercise; planned: { sets: number } }[]): WorkoutFinding[] {
   const findings: WorkoutFinding[] = []
+  const hinges = slots.filter(({ exercise }) => deadlift(exercise))
+  if (hinges.length > 1) findings.push(finding('redundancy', 'warning', 'Overlapping deadlifts',
+    'These lifts share a hip hinge. Consider keeping one and moving the other to another day.', hinges.map(item => item.exercise.name)))
   for (const [, items] of grouped(slots, ({ exercise }) => `${exercise.primaryAction}|${[...exercise.primaryMuscles].sort().join('|')}`)) {
     if (items.length >= 3) findings.push(finding('redundancy', 'warning', 'Potential exercise redundancy', `${items.length} exercises share the same primary action and direct muscle role.`, items.map(({ exercise }) => exercise.name)))
   }
