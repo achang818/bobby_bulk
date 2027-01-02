@@ -146,6 +146,8 @@ export interface WorkoutSession {
   id: string
   /** Always populated for new sessions; optional only while legacy history is normalized. */
   workoutId?: string
+  /** Hevy rotation override. Missing means automatic, null means excluded. */
+  rotationPlanId?: string | null
   date: string
   title: string
   status?: 'in-progress' | 'completed'

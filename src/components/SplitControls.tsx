@@ -35,6 +35,9 @@ export function SplitControls({ plans, rotation, selection, context, onChange, o
         {context.splitDayId && <button className="text-button" onClick={() => onChange({ ...context, splitDayId: undefined })}>Use automatic order</button>}
       </div>}
     </>}
+    {selection.last?.id.startsWith('hevy-') && selection.previousDay && <p className="brief-note">
+      {selection.last.title} counted as {selection.previousDay.name}. Change this in History.
+    </p>}
     <details>
       <summary>{day ? 'Edit rotation' : 'Choose plans for your split'}</summary>
       <p className="brief-note">Finish a split workout to advance. Freestyle sessions leave your place unchanged.</p>

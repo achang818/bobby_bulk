@@ -1,3 +1,4 @@
+import { normalizeWorkoutSession } from '../domain/workout-session'
 import { describe, expect, it } from 'vitest'
 import { exercises } from '../domain/exercises'
 import { defaultPreferences } from '../domain/preferences'
@@ -50,5 +51,40 @@ describe('Today split selection', () => {
       start_time: '2026-08-12T10:00:00Z', end_time: '2026-08-12T11:00:00Z',
       exercises: [{ title: 'Pull Up', sets: [{ reps: 6, type: 'normal' }] }] }] }))
     expect(splitDay([{ ...upper, id: 'hevy-r1' }, full], data.workouts, asOf, context).day).toBe(full)
+  })
+})
+
+describe('Hevy rotation matching without routine metadata', () => {
+  const pull = { ...upper, exerciseIds: ['incline-db-bench', 'db-lateral-raise', 'cable-row', 'lat-pulldown', 'dumbbell-curl'] }
+  const lower = { ...full, exerciseIds: ['incline-db-bench', 'db-lateral-raise', 'barbell-back-squat', 'leg-extension', 'leg-press'] }
+  const rotation = [pull, lower]
+  function imported(ids: string[]): Workout {
+    return { ...completed('unused'), id: 'hevy-example', title: 'Evening session', workoutId: undefined,
+      sets: ids.map((exerciseId, i) => ({ ...completed('sample').sets[0], id: String(i), exerciseId })) }
+  }
+  const log = imported(['incline-db-bench', 'db-lateral-raise', 'cable-row', 'pull-up', 'hevy:Preacher Curl (Barbell)', 'back-extension-machine'])
+  const next = (workout: Workout) => splitDay(rotation, [workout], asOf, context)
+  it('recognizes a renamed day with substitutions before and after reload', () => {
+    for (const workout of [log, normalizeWorkoutSession(log)]) {
+      expect(next(workout).previousDay).toBe(pull)
+      expect(next(workout).day).toBe(lower)
+    }
+  })
+  it('continues alternating across linked, imported and independent sessions', () => {
+    const history = [completed('upper', '2026-09-01'), completed('full', '2026-09-02'), log]
+    expect(splitDay(rotation, history, asOf, context).day).toBe(lower)
+    expect(next({ ...log, id: 'freestyle' }).last).toBeUndefined()
+  })
+  it('ignores shared-only sessions, warm-ups and repeated sets of one exercise', () => {
+    expect(next(imported(['incline-db-bench', 'db-lateral-raise'])).last).toBeUndefined()
+    expect(next(imported(Array(10).fill('lat-pulldown'))).last).toBeUndefined()
+    expect(next({ ...log, sets: log.sets.map(s => ({ ...s, setType: 'warm-up' })) }).last).toBeUndefined()
+    expect(splitDay([pull, { ...pull, id: 'other' }], [log], asOf, context).last).toBeUndefined()
+  })
+  it('respects routine IDs, explicit corrections and exclusions across reloads', () => {
+    expect(next({ ...log, workoutId: lower.id }).previousDay).toBe(lower)
+    expect(next({ ...log, workoutId: 'unrelated-routine' }).last).toBeUndefined()
+    expect(next(normalizeWorkoutSession({ ...log, rotationPlanId: lower.id })).previousDay).toBe(lower)
+    expect(next(normalizeWorkoutSession({ ...log, rotationPlanId: null })).last).toBeUndefined()
   })
 })
